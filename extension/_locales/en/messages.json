@@ -66,7 +66,7 @@
   "message": "The extension hands your downloads to the Raudal app on this computer. To do that it uses this data:"
  },
  "w_download": {
-  "message": "For each download: its address, the page you requested it from, the file’s name, size and type, and your browser version."
+  "message": "For each download: its address, the page you requested it from, the file’s name, size and type, the page title if it is a video, and your browser version."
  },
  "w_cookies": {
   "message": "The cookies of the site that hosts the file, so it can be downloaded with your signed-in session."
@@ -100,5 +100,29 @@
  },
  "w_app": {
   "message": "Download the Raudal app"
+ },
+ "looking": {
+  "message": "Checking the video"
+ },
+ "quality": {
+  "message": "Quality"
+ },
+ "onlyaudio": {
+  "message": "Audio only"
+ },
+ "audio": {
+  "message": "Audio"
+ },
+ "subs": {
+  "message": "Subtitles"
+ },
+ "nosubs": {
+  "message": "No subtitles"
+ },
+ "allsubs": {
+  "message": "All"
+ },
+ "upto": {
+  "message": "up to $1"
  }
 }

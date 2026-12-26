@@ -29,7 +29,7 @@ Esta aplicación reparte de otra forma: mide la velocidad de cada conexión y ay
 | Controlar JDownloader, qBittorrent y aria2 | No lo menciona | Sí |
 | Renovar un enlace caducado sin empezar de cero | No lo menciona | Sí, comparando 64 KB |
 | Verificar MD5, SHA-1, SHA-256 o SHA-512 | No lo menciona | Sí |
-| Vídeo HLS sin DRM | No lo mencionan esas dos páginas; IDM tiene un reproductor web aparte | Sí, con ffmpeg |
+| Vídeo HLS y DASH sin DRM | No lo mencionan esas dos páginas; IDM tiene un reproductor web aparte | Sí, con calidad, idioma y subtítulos a elegir |
 | Precio | De pago, 30 días de prueba | Código propio |
 
 ### Donde IDM sigue por delante

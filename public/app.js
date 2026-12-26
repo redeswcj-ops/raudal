@@ -28,7 +28,7 @@ const time = s => s < 60 ? Math.ceil(s) + ' s' : s < 3600 ? Math.round(s / 60) +
 const FILTERS = [['all', 'Todas'], ['active', 'En curso'], ['queued', 'En cola'], ['paused', 'Pausadas'], ['error', 'Con error'], ['done', 'Completadas'],
   ...['Video', 'Música', 'Imágenes', 'Documentos', 'Comprimidos', 'Programas', 'Otros'].map(c => ['c:' + c, c])];
 const match = (d, f) => f === 'all' || (f.startsWith('c:') ? d.category === f.slice(2) : f === 'active' ? LIVE.includes(d.state) : d.state === f);
-const LIVE = ['active', 'verifying', 'scanning'];
+const LIVE = ['active', 'joining', 'verifying', 'scanning'];
 const items = () => source === 'own' ? S.downloads : S.providers.find(p => p.id === source)?.items ?? [];
 
 function describe(d, own) {
@@ -40,6 +40,7 @@ function describe(d, own) {
       const eta = d.total && d.speed > 0 ? ', ' + t('faltan {0}', time((d.total - d.done) / d.speed)) : '';
       return `${prog}, ${size(d.speed)}/s${eta}${own && d.active ? ', ' + t(d.active === 1 ? '{0} conexión' : '{0} conexiones', d.active) : ''}`;
     }
+    case 'joining': return t(d.tool != null ? 'Descargando FFmpeg para unir el vídeo ({0} %)' : 'Uniendo vídeo y audio', d.tool);
     case 'verifying': return t('Comprobando la suma de verificación');
     case 'scanning': return t('Analizando con el antivirus');
     case 'done': return size(d.total) + (d.verified ? ', ' + t('suma verificada') : '') + (d.scan === 'clean' ? ', ' + t('sin virus') : d.scan === 'failed' ? ', ' + t('el antivirus no pudo analizarlo') : '') + (d.finishedAt ? ', ' + new Date(d.finishedAt).toLocaleString(lang()) : '');
@@ -67,7 +68,7 @@ function actions(d, own) {
   if (d.state === 'queued') out.push(d.retryAt ? p('Reintentar ya', 'resume') : null, p('Pausar', 'pause'));
   if (d.state === 'paused') out.push(p('Reanudar', 'resume'));
   if (d.state === 'error') if (d.errorCode !== 'virus') out.push(['checksum', 'changed'].includes(d.errorCode) ? p('Reiniciar', 'restart') : p('Reintentar', 'resume'));
-  if (['paused', 'error'].includes(d.state) && d.kind === 'http' && d.errorCode !== 'virus') out.push(b('Renovar enlace', () => renew(d)));
+  if (['paused', 'error'].includes(d.state) && ['http', 'video'].includes(d.kind) && d.errorCode !== 'virus') out.push(b('Renovar enlace', () => renew(d)));
   if (d.state === 'error' || d.retryAt) out.push(b('Copiar informe', () => copyReport(`downloads/${d.id}/report`)));
   out.push(b('Quitar', () => removeDlg(d)));
   return out;
@@ -171,29 +172,54 @@ const field = (label, name, props = {}, hint) => h('label', { className: 'field'
 const check = (label, name, checked) => h('label', { className: 'check' }, h('input', { type: 'checkbox', name, checked }), t(label));
 const select = (label, name, opts, value) => h('label', { className: 'field' }, h('span', { textContent: t(label) }), h('select', { name }, ...opts.map(([v, text]) => h('option', { value: v, textContent: t(text), selected: v === value }))));
 
+/** «español», o «español (Comentarios)» si la pista trae un nombre que añade algo. */
+function trackName({ lang: l, name }, ui) {
+  let n = '';
+  try { n = l && l !== 'und' ? new Intl.DisplayNames([ui], { type: 'language' }).of(l) : ''; } catch { n = l; }
+  return !n ? name : !name || /^(stream|audio|text|track|sub\w*)?[-_ ]?\d*$/i.test(name) || [n, l].some(x => x.toLowerCase() === name.toLowerCase()) ? n : `${n} (${name})`;
+}
+
+/** Lo que se puede elegir de un vídeo antes de bajarlo. */
+function videoChoice({ video: v, tool }) {
+  const mbps = b => (b / 1e6).toLocaleString(lang(), { maximumFractionDigits: 1 }) + ' Mb/s', named = (x, i, all) => { const n = trackName(x, lang()); return [x.id, !n ? 'Sin nombre' : x.name && !n.includes(x.name) && all.some(y => y !== x && trackName(y, lang()) === n) ? `${n} (${x.name})` : n]; };
+  const q = v.qualities.map(x => [x.id, x.height ? [`${x.height}p${x.fps > 30 ? Math.round(x.fps) : ''}${x.hdr ? ' HDR' : ''}`, x.size ? x.most ? t('hasta {0}', size(x.size)) : '≈ ' + size(x.size) : x.bandwidth ? mbps(x.bandwidth) : ''].filter(Boolean).join(', ') : x.bandwidth ? mbps(x.bandwidth) : 'Original']);
+  if (v.audioOnly && q.length) q.push(['audio', 'Solo el audio']);
+  return h('div', {},
+    h('div', { className: 'two' }, q.length > 1 ? select('Calidad', 'vq', q, v.quality) : null, v.audios.length > 1 ? select('Audio', 'va', v.audios.map(named), v.audio) : null,
+      v.subs.length ? select('Subtítulos', 'vs', [['', 'Sin subtítulos'], ...v.subs.map(named), ...(v.subs.length > 1 ? [['*', 'Todos']] : [])], '') : null),
+    tool.ready ? null : h('p', { className: 'hint', textContent: tool.mb ? t('La primera vez se descarga también FFmpeg ({0} MB, de GitHub), que une el vídeo y el audio.', tool.mb) : t('Para guardar vídeo hace falta FFmpeg y no hay una versión para este equipo. Instálalo y reintenta la descarga.') }));
+}
+
 function add(text = '') {
-  const info = h('p', { className: 'hint' });
+  const info = h('p', { className: 'hint' }), choice = h('div');
+  let video;
   const targets = [['own', 'Esta aplicación'], ...S.providers.filter(p => p.online).map(p => [p.id, p.name])];
   const file = h('input', { type: 'file', accept: '.txt,.ef2' });
   dialog('Añadir enlaces', [
     field('Enlaces', 'text', { rows: 5, value: text, required: true, placeholder: 'https://ejemplo.com/archivo.zip' }, 'Uno por línea. Para series usa rangos: foto[01-20].jpg'),
-    info,
+    info, choice,
     h('label', { className: 'field' }, h('span', { textContent: t('O carga una lista (.txt o exportación .ef2 de IDM)') }), file),
     h('div', { className: 'two' }, select('Descargar con', 'target', targets, 'own'), select('Cuándo', 'queue', [['main', 'Ahora'], ...S.settings.queues.map(q => [q.id, t('Cola «{0}»', t(q.name))])], 'main'),
       field('Nombre (opcional)', 'name'), field('Carpeta (opcional)', 'dir', { placeholder: S.settings.dir }),
       field('Conexiones', 'connections', { type: 'number', min: 1, max: 32, value: S.settings.connections }), field('Límite (KB/s)', 'limit', { type: 'number', min: 0, value: 0 }, '0 = sin límite')),
     field('Suma de verificación (opcional)', 'checksum', { placeholder: t('MD5, SHA-1, SHA-256 o SHA-512') }),
   ], 'Descargar', async f => {
-    await post('downloads', { text: f.text.value, target: f.target.value, queue: f.queue.value, name: f.name.value, dir: f.dir.value, connections: +f.connections.value, limit: f.limit.value * 1024, checksum: f.checksum.value });
+    await post('downloads', { text: f.text.value, target: f.target.value, queue: f.queue.value, name: f.name.value, dir: f.dir.value, connections: +f.connections.value, limit: f.limit.value * 1024, checksum: f.checksum.value,
+      video: video && { quality: f.vq?.value ?? video.quality, audio: f.va?.value ?? video.audio, subs: f.vs?.value === '*' ? video.subs.map(x => x.id) : f.vs?.value ? [f.vs.value] : [] } });
   });
   const ta = $('dlg').querySelector('textarea');
   file.onchange = async () => { ta.value = await file.files[0].text(); };
   ta.onchange = async () => {
     const u = ta.value.trim();
-    info.textContent = '';
+    info.textContent = ''; choice.replaceChildren(); video = null;
     if (!/^(https?|ftp(s|es)?):\/\/\S+$/i.test(u) || /\[\d+-\d+\]/.test(u)) return;
     info.textContent = t('Consultando el archivo');
-    try { const i = await post('probe', { url: u }); info.textContent = `${i.name}, ${i.total == null ? t('tamaño desconocido') : size(i.total)}, ${t(i.resumable ? 'se puede reanudar' : 'el servidor no permite reanudar')}`; } catch (e) { info.textContent = t(e.message); }
+    try {
+      const i = await post('probe', { url: u });
+      if (ta.value.trim() !== u) return;
+      if (i.video) { video = i.video; choice.replaceChildren(videoChoice(i)); info.textContent = i.name + (video.duration ? ', ' + time(video.duration) : ''); return; }
+      info.textContent = `${i.name}, ${i.total == null ? t('tamaño desconocido') : size(i.total)}, ${t(i.resumable ? 'se puede reanudar' : 'el servidor no permite reanudar')}`;
+    } catch (e) { info.textContent = t(e.message); }
   };
   ta.focus();
   if (text) ta.onchange();
@@ -269,6 +295,8 @@ function settings() {
     field('Carpeta de descargas', 'dir', { value: s.dir }), check('Ordenar en subcarpetas por tipo de archivo', 'cats', s.useCategories),
     h('div', { className: 'two' }, field('Conexiones por archivo', 'connections', { type: 'number', min: 1, max: 32, value: s.connections }), field('Descargas simultáneas', 'maxActive', { type: 'number', min: 1, max: 20, value: s.maxActive }),
       field('Reintentos', 'retries', { type: 'number', min: 0, max: 100, value: s.retries }), field('Proxy', 'proxy', { value: s.proxy, placeholder: 'http://servidor:puerto' })),
+    select('Calidad de los vídeos si no la eliges', 'vq', [['0', 'La mejor'], ...[2160, 1440, 1080, 720, 480, 360].map(n => [String(n), t('Hasta {0}p', n)])], String(s.videoQuality)),
+    h('p', { className: 'hint' }, t('El vídeo se une con FFmpeg, un programa aparte con licencia LGPL.'), ' ', h('a', { href: 'https://ffmpeg.org', target: '_blank', rel: 'noopener', textContent: 'ffmpeg.org' })),
     select('Idioma', 'language', [['', 'El del sistema'], ...LANGS], s.language),
     S.windows ? check('Analizar cada archivo con Microsoft Defender al terminar', 'av', s.antivirus === 'defender') : null,
     check('Avisar cuando haya una versión nueva', 'updates', s.checkUpdates),
@@ -287,7 +315,7 @@ function settings() {
     h('p', {}, h('button', { type: 'button', textContent: t('Copiar informe'), onclick: () => copyReport('report') })),
     h('p', {}, h('button', { type: 'button', textContent: t('Cerrar la aplicación y detener las descargas'), onclick: act('quit') })),
   ], 'Guardar', f => post('settings', {
-    dir: f.dir.value, useCategories: f.cats.checked, connections: f.connections.value, maxActive: f.maxActive.value, retries: f.retries.value, proxy: f.proxy.value, shutdownWhenDone: f.off.checked,
+    dir: f.dir.value, useCategories: f.cats.checked, connections: f.connections.value, maxActive: f.maxActive.value, retries: f.retries.value, videoQuality: f.vq.value, proxy: f.proxy.value, shutdownWhenDone: f.off.checked,
     checkUpdates: f.updates.checked, language: f.language.value, antivirus: f.av?.checked ? 'defender' : '', quota: { mb: f.quotaMb.value, hours: f.quotaHours.value }, queues: queues.read(), logins: logins.read(),
     providers: Object.fromEntries(Object.keys(pr).map(id => [id, { enabled: f[id + '_on'].checked, url: f[id + '_url'].value, user: f[id + '_user']?.value, password: f[id + '_pw']?.value }])),
   }));

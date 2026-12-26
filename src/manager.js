@@ -5,7 +5,8 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { Download, friendly } from './download.js';
 import { Limiter } from './limiter.js';
-import { isHls } from './hls.js';
+import { isVideo } from './manifest.js';
+import { Ffmpeg } from './ffmpeg.js';
 import { isTransient, probe, via } from './net.js';
 import { isHttp, isLink, parseChecksum, readJson, safeName, writeJson } from './util.js';
 import { redact, Vault } from './vault.js';
@@ -28,6 +29,7 @@ export const DEFAULTS = {
   limit: 0,
   proxy: '',
   ffmpeg: '',
+  videoQuality: 0, // altura máxima que se elige sola; 0 = la mejor
   queues: [{ id: 'scheduled', name: 'Programada', enabled: false, start: '01:00', stop: '07:00', days: [0, 1, 2, 3, 4, 5, 6], maxActive: 0, syncHours: 0 }],
   quota: { mb: 0, hours: 1 },
   logins: [], // { host, type: 'basic' | 'ntlm' | 'windows', user, password }
@@ -68,10 +70,12 @@ export class Manager {
     this.usage = readJson(path.join(dataDir, 'usage.json'), { since: 0, bytes: 0 });
     for (const k in this.settings.providers) Object.assign(this.settings.providers[k], saved.providers?.[k]);
     this.limiter = new Limiter(this.settings.limit);
-    this.ctx = { settings: this.settings, limiter: this.limiter, count: n => this.#count(n), taken: p => [...this.items.values()].some(x => x.d.path === p && x.d.state !== 'done') };
+    this.ffmpeg = new Ffmpeg({ dir: dataDir, settings: this.settings });
+    this.ctx = { tool: this.ffmpeg, settings: this.settings, limiter: this.limiter, count: n => this.#count(n), taken: p => [...this.items.values()].some(x => x.d.path === p && x.d.state !== 'done') };
     const list = readJson(path.join(dataDir, 'downloads.json'), [], vault);
     for (const d of list) {
       if (LIVE.includes(d.state)) d.state = 'queued';
+      if (d.kind === 'hls') d.kind = 'video'; // así lo guardaban las versiones anteriores a la 0.8
       this.items.set(d.id, new Download(d, this.ctx));
     }
     this.#protect();
@@ -101,8 +105,9 @@ export class Manager {
       name: o.name ? safeName(o.name) : '', dir: o.dir || '', category: 'Otros',
       referrer: isHttp(o.referrer) ? o.referrer : '', cookies: line(o.cookies), userAgent: line(o.userAgent),
       connections: clamp(o.connections, 0, 32), limit: clamp(o.limit, 0, 1e12), checksum: parseChecksum(o.checksum),
-      kind: isHls(o.url, o.type) ? 'hls' : 'http', total: null,
+      kind: isVideo(o.url, o.type) ? 'video' : 'http', total: null,
     };
+    if (o.video && typeof o.video === 'object') d.video = { quality: line(o.video.quality), audio: line(o.video.audio), subs: [o.video.subs ?? []].flat().slice(0, 100).map(line) };
     this.items.set(d.id, new Download(d, this.ctx));
     this.save(); this.tick();
     return d;
@@ -128,6 +133,7 @@ export class Manager {
     const x = this.get(id);
     await x.stop();
     if (x.d.path) await fs.promises.rm(x.part, { force: true });
+    await dropWork(x.d);
     Object.assign(x.d, { segments: null, state: 'queued', error: null, total: null, path: null, verified: false, replace: false, now: true, tries: 0 });
     delete x.d.retryAt;
     this.save(); this.tick();
@@ -139,6 +145,7 @@ export class Manager {
       if (x.d.state !== 'done') await fs.promises.rm(x.part, { force: true });
       else if (deleteFile) await fs.promises.rm(x.d.path, { force: true });
     }
+    await dropWork(x.d);
     this.items.delete(id);
     if (this.awaiting === id) this.awaiting = null;
     this.save();
@@ -184,6 +191,7 @@ export class Manager {
     if (o.retries != null) s.retries = clamp(o.retries, 0, 100);
     if (o.limit != null) { s.limit = clamp(o.limit, 0, 1e12); this.limiter.set(s.limit); }
     for (const k of ['useCategories', 'shutdownWhenDone', 'checkUpdates', 'guided']) if (o[k] != null) s[k] = !!o[k];
+    if (o.videoQuality != null) s.videoQuality = clamp(o.videoQuality, 0, 10000);
     if (o.ffmpeg != null) s.ffmpeg = String(o.ffmpeg);
     if (o.antivirus != null) s.antivirus = o.antivirus === 'defender' ? 'defender' : '';
     if (o.language != null) s.language = /^[a-z]{2}$/.test(o.language) ? o.language : '';
@@ -316,6 +324,7 @@ export class Manager {
   snapshot() {
     return [...this.items.values()].map(x => ({
       ...Object.fromEntries(PUBLIC.map(k => [k, x.d[k]])),
+      tool: x.d.state === 'joining' ? this.ffmpeg.percent : null,
       done: x.done, speed: x.speed, active: x.conns.size, awaiting: this.awaiting === x.d.id,
       segments: x.d.total && x.d.state !== 'done' ? (x.d.segments ?? []).map(s => [s.start / x.d.total, s.pos / x.d.total, s.end / x.d.total, s.busy ? 1 : 0]) : [],
     }));
@@ -358,6 +367,7 @@ export class Manager {
     this.closed = true;
     clearInterval(this.timer); clearInterval(this.saver);
     this.tick = () => {};
+    this.ffmpeg.close();
     const active = [...this.items.values()].filter(x => x.running);
     await Promise.all(active.map(x => x.stop()));
     for (const x of active) if (x.d.state === 'paused') x.d.state = 'queued'; // continúan al reabrir
@@ -365,7 +375,13 @@ export class Manager {
   }
 }
 
-const LIVE = ['active', 'verifying', 'scanning'];
+const LIVE = ['active', 'joining', 'verifying', 'scanning'];
+
+/** Borra los trozos de un vídeo a medias. */
+async function dropWork(d) {
+  if (d.work) await fs.promises.rm(d.work, { recursive: true, force: true });
+  delete d.work; delete d.received; delete d.percent;
+}
 
 export function inWindow({ enabled, start, stop, days }, now) {
   if (!enabled) return false;

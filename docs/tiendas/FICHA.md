@@ -33,7 +33,7 @@ Resumen: Envía las descargas del navegador a Raudal, en este equipo.
 > • Usa tu sesión iniciada, así que funciona con archivos que piden entrar en una cuenta.
 > • Si Raudal está cerrado o no puede con un archivo, la descarga sigue en el navegador.
 > • Envía un enlace, o todos los de una página, desde el menú del botón derecho.
-> • Muestra los vídeos y audios que se cargan en la pestaña para que elijas cuál bajar. No funciona con vídeos protegidos con DRM.
+> • Muestra los vídeos y audios que se cargan en la pestaña para que elijas cuál bajar, con qué calidad, en qué idioma y con qué subtítulos. No funciona con vídeos protegidos con DRM.
 > • Permite elegir desde qué tamaño capturar y en qué sitios no hacerlo.
 >
 > Tus datos:
@@ -85,7 +85,7 @@ Código remoto: no. Todo el código va en el paquete.
 Marcar:
 
 - Información de autenticación: cookies del sitio que tiene el archivo.
-- Historial web: direcciones de las descargas, de su página y de los vídeos y audios.
+- Historial web: direcciones de las descargas, de su página y de los vídeos y audios, y el título de la página de un vídeo.
 - Contenido de sitios web: enlaces de la página cuando el usuario los pide.
 
 Certificar las tres declaraciones: no se venden, no se usan para fines ajenos a la finalidad única y no se usan para evaluar solvencia.

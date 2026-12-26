@@ -66,7 +66,7 @@
   "message": "La extensión pasa tus descargas a la aplicación Raudal de este equipo. Para hacerlo usa estos datos:"
  },
  "w_download": {
-  "message": "De cada descarga: su dirección, la página desde la que la pides, el nombre, el tamaño y el tipo del archivo, y la versión de tu navegador."
+  "message": "De cada descarga: su dirección, la página desde la que la pides, el nombre, el tamaño y el tipo del archivo, el título de la página si es un vídeo, y la versión de tu navegador."
  },
  "w_cookies": {
   "message": "Las cookies del sitio que tiene el archivo, para poder bajarlo con tu sesión iniciada."
@@ -100,5 +100,29 @@
  },
  "w_app": {
   "message": "Descargar la aplicación Raudal"
+ },
+ "looking": {
+  "message": "Consultando el vídeo"
+ },
+ "quality": {
+  "message": "Calidad"
+ },
+ "onlyaudio": {
+  "message": "Solo el audio"
+ },
+ "audio": {
+  "message": "Audio"
+ },
+ "subs": {
+  "message": "Subtítulos"
+ },
+ "nosubs": {
+  "message": "Sin subtítulos"
+ },
+ "allsubs": {
+  "message": "Todos"
+ },
+ "upto": {
+  "message": "hasta $1"
  }
 }

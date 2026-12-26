@@ -23,6 +23,29 @@ jobs:
         run: npm run test:instalador
       - if: runner.os == 'Linux'
         run: npm run test:instalador:linux
+  # Vídeo: el FFmpeg del sistema solo genera las muestras y mide; el último paso usa el que baja Raudal
+  video:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - if: runner.os == 'Windows'
+        shell: bash
+        # El programa de verdad, no el acceso directo que Chocolatey pone en el PATH
+        run: |
+          choco install ffmpeg -y --no-progress
+          dirname "$(find /c/ProgramData/chocolatey/lib/ffmpeg* -name ffmpeg.exe | head -1)" | xargs cygpath -w >> "$GITHUB_PATH"
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg
+      - run: node --test --test-timeout=60000 test/video.test.js
+      - run: node scripts/videos.js shaka --propio
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -98,3 +98,25 @@ test('aria2: lista, clave y órdenes', async t => {
   await a.post('downloads', { text: 'http://a/b.zip', target: 'aria2' });
   assert.ok(log.some(l => JSON.stringify(l) === '["aria2.addUri","token:k",["http://a/b.zip"]]'));
 });
+
+test('La extensión consulta un vídeo con su sesión y lo añade con lo elegido', async t => {
+  const seen = [], page = await listen((q, s) => {
+    seen.push([q.url, q.headers.cookie, q.headers.referer]);
+    s.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl' });
+    s.end(q.url === '/master.m3u8'
+      ? '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,AVERAGE-BANDWIDTH=400000,RESOLUTION=640x360\nb.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720\na.m3u8\n'
+      : '#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,\nx.ts\n#EXT-X-ENDLIST\n');
+  });
+  const a = await app(t);
+  t.after(() => page.close());
+  const post = async (op, b) => (await a.post('ext/' + op, b, { Origin: EXT })).json();
+  const url = page.url + '/master.m3u8', b = { url, cookies: 'k=1', referrer: 'https://sitio.example/ver' };
+  const { video } = await post('look', b);
+  assert.equal(video.duration, 10);
+  assert.deepEqual(video.qualities.map(q => [q.height, q.size, q.most]), [[720, 2500000, true], [360, 500000, false]]);
+  assert.ok(seen.length >= 3 && seen.every(x => x[1] === 'k=1' && x[2] === b.referrer));
+  await post('add', { ...b, name: 'Mi vídeo', video: { quality: video.qualities[1].id, audio: '', subs: [] } });
+  const [x] = a.mgr.items.values();
+  assert.equal(x.d.video.quality, video.qualities[1].id);
+  assert.match(x.d.name, /^Mi vídeo/);
+});

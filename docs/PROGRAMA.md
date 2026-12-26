@@ -9,7 +9,7 @@ El objetivo es una versión 1.0 que pueda sustituir a IDM en el uso diario. Las 
 | Mando a distancia y Linux | 0.5 | Manejar el ordenador desde el móvil, e instalador para Linux | Hecha |
 | 3. Fiabilidad | 0.6 | Ninguna descarga dañada, aunque falle la red o el equipo | Hecha |
 | 4. Navegadores | 0.7 | Extensión instalable desde las tiendas | Publicada; faltan las tiendas |
-| 5. Vídeo | 0.8 | Elegir calidad y guardar vídeo sin instalar nada aparte | Pendiente |
+| 5. Vídeo | 0.8 | Elegir calidad y guardar vídeo sin instalar nada aparte | Hecha |
 | 6. Móvil y acabado | 0.9 | App y mando pulidos, accesibles y rápidos con listas grandes | Pendiente |
 | 7. Versión definitiva | 1.0 | Uso diario sin fallos graves | Pendiente |
 
@@ -60,7 +60,11 @@ El objetivo es una versión 1.0 que pueda sustituir a IDM en el uso diario. Las 
 
 **Sale cuando:** funciona con una lista acordada de sitios sin DRM y en un equipo que no tenga ffmpeg.
 
-**Hace falta:** acordar esa lista de sitios.
+**Resultado (26 de diciembre de 2026):** lista acordada. Los 8 vídeos salieron completos y con el sonido en su sitio, y el componente de vídeo se bajó y funcionó en Windows y Linux.
+
+Lista acordada, que `node scripts/videos.js` baja y mide: Apple (HLS en TS y en fMP4 con subtítulos), Mux (HLS), Unified Streaming (HLS y DASH), Akamai (DASH) y Google Shaka (HLS y DASH con varios idiomas).
+
+No entran las emisiones en directo, los vídeos con DRM ni los sitios que solo entregan el vídeo a su propio reproductor.
 
 ## Fase 6. Móvil y acabado (0.9)
 

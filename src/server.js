@@ -12,10 +12,11 @@ import { Updater } from './update.js';
 import { Remote } from './remote.js';
 import { report, watch } from './report.js';
 import { crawl } from './crawl.js';
-import { isHls } from './hls.js';
+import { isVideo } from './manifest.js';
+import { lookVideo, videoName } from './video.js';
 import { categoryOf, isHttp, isLink, nameFromHeaders, nameFromUrl, parseUrls } from './util.js';
 
-export const VERSION = '0.7.0';
+export const VERSION = '0.8.0';
 export const PORT = Number(process.env.ADM_PORT) || 17890;
 // La carpeta y el identificador de /api/ping conservan el nombre anterior: así siguen valiendo los datos guardados.
 export const DATA = process.env.ADM_DATA || (process.platform === 'win32'
@@ -192,14 +193,19 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
     if (!isLink(url)) throw new Error('Solo se admiten enlaces HTTP, HTTPS y FTP');
     const r = await probe(url, { headers, ...via(mgr.settings), timeout: 10000 });
     r.res.destroy();
+    if (isVideo(r.url, r.type)) {
+      const video = await lookVideo(url, headers, mgr.settings, AbortSignal.timeout(20000));
+      return { name: videoName({ url }), total: null, resumable: true, type: r.type, category: 'Video', video, tool: await mgr.ffmpeg.info() };
+    }
     const name = nameFromHeaders(r.res.headers, r.url);
     return { name, total: r.total, resumable: r.resumable, type: r.type, category: categoryOf(name) };
   }
 
   async function ext(op, b) {
+    const h = { ...(b.cookies && { Cookie: line(b.cookies) }), ...(b.referrer && { Referer: line(b.referrer) }), ...(b.userAgent && { 'User-Agent': line(b.userAgent) }) };
+    if (op === 'look') return look(b.url, h);
     if (op === 'capture') {
       // Se comprueba que la app obtiene el MISMO archivo que el navegador; si no, sigue el navegador.
-      const h = { ...(b.cookies && { Cookie: line(b.cookies) }), ...(b.referrer && { Referer: line(b.referrer) }), 'User-Agent': line(b.userAgent) };
       let info;
       try { info = await look(b.url, h); } catch (e) { return { accepted: false, reason: e.message }; }
       const html = /^(text\/html|application\/xhtml)/;
@@ -235,7 +241,7 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
   return { server, port, token, mgr, providers, remote, close };
 }
 
-const item = url => { const name = nameFromUrl(url); return { url, name, category: isHls(url) ? 'Video' : categoryOf(name) }; };
+const item = url => { const name = nameFromUrl(url); return { url, name, category: isVideo(url) ? 'Video' : categoryOf(name) }; };
 const line = v => String(v ?? '').replace(/[\r\n]/g, '');
 
 async function body(req) {

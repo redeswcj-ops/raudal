@@ -44,7 +44,9 @@ Para crear un acceso directo en el escritorio (añade `-IniciarConWindows` para 
 powershell -ExecutionPolicy Bypass -File scripts/crear-acceso-directo.ps1
 ```
 
-Para guardar vídeo HLS hace falta también [ffmpeg](https://ffmpeg.org) en el PATH.
+Para guardar vídeo (HLS o DASH) no hay que instalar nada: si el equipo no tiene [FFmpeg](https://ffmpeg.org), Raudal baja la primera vez una copia fija de [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) (entre 50 y 79 MB) y solo la usa si su suma SHA-256 coincide. FFmpeg es un programa aparte, con licencia LGPL; su código está en su página.
+
+`node scripts/videos.js` baja vídeos públicos de prueba de Apple, Google, Akamai, Mux y Unified Streaming y mide el resultado (necesita `ffprobe`). Con `--propio` usa el FFmpeg que baja Raudal aunque el equipo tenga otro.
 
 ## Mando a distancia
 

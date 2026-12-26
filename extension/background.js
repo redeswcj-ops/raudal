@@ -61,10 +61,11 @@ async function capture(item) {
   return r.accepted;
 }
 
-async function addUrl(url, tab, type) {
+async function addUrl(url, tab, type, extra) {
   if (!await consent()) throw Object.assign(new Error(msg('consent')), { status: 'consent' });
-  await send('add', { url, type, referrer: tab?.url, cookies: tab?.incognito ? '' : await cookiesFor(url), userAgent: navigator.userAgent });
+  return send('add', { ...await source(url, tab), type, ...extra });
 }
+const source = async (url, tab) => ({ url, referrer: tab?.url, cookies: tab?.incognito ? '' : await cookiesFor(url), userAgent: navigator.userAgent });
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
@@ -98,17 +99,18 @@ chrome.webRequest.onHeadersReceived.addListener(d => {
   if (d.type === 'main_frame') return void update(d.tabId, () => []);
   const head = n => d.responseHeaders?.find(x => x.name.toLowerCase() === n)?.value ?? '';
   const type = head('content-type').split(';')[0].toLowerCase();
-  const hls = /mpegurl/.test(type) || /\.m3u8($|\?)/.test(d.url);
+  const list = /mpegurl|dash\+xml/.test(type) || /\.(m3u8|mpd)($|\?)/.test(d.url);
   const media = /^(video|audio)\//.test(type) && !/mp2t|iso\.segment/.test(type);
   const size = +(head('content-range').split('/')[1] || head('content-length')) || 0;
-  if (!hls && (!media || size < 500000)) return;
-  update(d.tabId, l => l.some(x => x.url === d.url) || l.length >= 30 ? l : [...l, { url: d.url, type, size }]);
+  if (!list && (!media || size < 500000)) return;
+  update(d.tabId, l => l.some(x => x.url === d.url) || l.length >= 30 ? l : [...l, { url: d.url, type, size, list }]);
 }, { urls: ['http://*/*', 'https://*/*'], types: ['main_frame', 'media', 'xmlhttprequest', 'other'] }, ['responseHeaders']);
 chrome.tabs.onRemoved.addListener(id => chrome.storage.session.remove('tab' + id));
 
 chrome.runtime.onMessage.addListener((m, _s, reply) => {
   if (m.hello) send('hello', {}, 2000).then(() => reply('connected'), e => reply(e.status === 403 ? 'pair' : e.status === 'consent' ? 'consent' : 'closed'));
   if (m.welcome) welcome().then(() => reply());
-  if (m.add) chrome.tabs.get(m.tabId).then(t => addUrl(m.add, t, m.type)).then(() => reply({ ok: true }), e => reply({ error: e.message }));
+  if (m.look) chrome.tabs.get(m.tabId).then(async t => send('look', await source(m.look, t), 30000)).then(reply, e => reply({ error: e.message }));
+  if (m.add) chrome.tabs.get(m.tabId).then(t => addUrl(m.add, t, m.type, m.list ? { name: t.title, video: m.video } : {})).then(() => reply({ ok: true }), e => reply({ error: e.message }));
   return true;
 });

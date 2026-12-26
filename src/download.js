@@ -9,7 +9,8 @@ import { isFtp } from './curl.js';
 import { scan } from './antivirus.js';
 import { nameFromHeaders, nameFromUrl, uniquePath, categoryOf, isBusy } from './util.js';
 import { Limiter } from './limiter.js';
-import { runHls } from './hls.js';
+import { isVideo } from './manifest.js';
+import { runVideo } from './video.js';
 
 const MIN_SPLIT = 64 * 1024;
 const MIN_GAIN_MS = 1500; // no abrir otra conexión para ahorrar menos que esto
@@ -67,14 +68,15 @@ export class Download {
   async #run(signal) {
     const d = this.d;
     try {
-      if (d.kind === 'hls') await runHls(this, signal);
+      const first = d.kind === 'video' ? null : await this.#prepare(signal);
+      if (d.kind === 'video') await runVideo(this, signal);
       else {
-        const first = await this.#prepare(signal);
         await this.#transfer(first, signal);
         await this.fh.sync();
         await this.fh.close(); this.fh = null;
       }
       await this.#finish(signal);
+      if (d.work) { await fs.promises.rm(d.work, { recursive: true, force: true }).catch(() => {}); delete d.work; }
       d.state = 'done'; d.finishedAt = Date.now();
       delete d.cookies; // ya no hacen falta: no conservar credenciales de sesión
     } catch (e) {
@@ -130,6 +132,8 @@ export class Download {
     }
 
     const r = await probe(d.url, { headers: this.headers(), signal, ...net });
+    // La dirección no lo decía, pero es una lista de vídeo.
+    if (!d.path && isVideo(r.url, r.type)) { r.res.destroy(); d.kind = 'video'; return null; }
     try {
       Object.assign(d, { total: r.total, resumable: r.resumable, validator: r.validator, etag: r.etag, modified: r.modified, type: r.type, verify: false, noIfRange: false });
       const { settings } = this.ctx;
@@ -195,7 +199,7 @@ export class Download {
     };
 
     const timer = setInterval(() => {
-      this.#measure();
+      this.measure();
       const now = Date.now();
       for (const c of this.conns) if (c.waiting && now - c.waiting > idle) c.ac.abort(new LostError('La conexión se quedó sin datos. Comprueba tu conexión a Internet.'));
       // La red ha vuelto: se recuperan las conexiones que tiró, cada vez con más espera por si es el servidor quien las limita.
@@ -376,7 +380,7 @@ export class Download {
     }
   }
 
-  #measure() {
+  measure() {
     const now = performance.now();
     this.#window.push([now, this.done]);
     while (this.#window.length > 8) this.#window.shift();

@@ -97,12 +97,13 @@ async function pedir(que) {
 }
 const orden1 = que => async e => { const b = e.currentTarget; b.disabled = true; try { await pedir(que); } catch (x) { nota(x.message); } b.disabled = false; };
 
-const VIVAS = ['active', 'verifying', 'scanning'];
+const VIVAS = ['active', 'joining', 'verifying', 'scanning'];
 function describir(d) {
   const pct = d.percent ?? (d.total ? d.done / d.total * 100 : null);
   const va = d.total ? t('{0} de {1} ({2} %)', size(d.done), size(d.total), Math.floor(pct)) : size(d.done) + (pct != null ? ` (${Math.floor(pct)} %)` : '');
   switch (d.state) {
     case 'active': return `${va}, ${size(d.speed)}/s` + (d.total && d.speed > 0 ? ', ' + t('faltan {0}', time((d.total - d.done) / d.speed)) : '');
+    case 'joining': return t(d.tool != null ? 'Descargando FFmpeg para unir el vídeo ({0} %)' : 'Uniendo vídeo y audio', d.tool);
     case 'verifying': return t('Comprobando la suma de verificación');
     case 'scanning': return t('Analizando con el antivirus');
     case 'done': return t('Completada') + ', ' + size(d.total ?? d.done);
