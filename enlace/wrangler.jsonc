@@ -1,0 +1,14 @@
+{
+  // Repetidor del mando a distancia. Se publica con «npx wrangler deploy» desde esta carpeta.
+  "name": "raudal-enlace",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "enlace-raudal.wicer.app", "custom_domain": true }],
+  "vars": { "WEB": "https://raudal.wicer.app" },
+  "durable_objects": { "bindings": [{ "name": "CANAL", "class_name": "Canal" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Canal"] }],
+  "ratelimits": [{ "name": "LIMITE", "namespace_id": "1701", "simple": { "limit": 60, "period": 60 } }],
+  "observability": { "enabled": false }
+}

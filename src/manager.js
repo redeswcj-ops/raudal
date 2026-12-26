@@ -10,8 +10,17 @@ import { probe, via } from './net.js';
 import { isHttp, isLink, parseChecksum, readJson, safeName, writeJson } from './util.js';
 import { redact, Vault } from './vault.js';
 
+/** En Linux el nombre depende del idioma del escritorio (Descargas, Téléchargements…). */
+export function downloadsDir(home = os.homedir(), platform = process.platform, config = process.env.XDG_CONFIG_HOME || path.join(home, '.config')) {
+  if (platform === 'linux') try {
+    const dir = /^XDG_DOWNLOAD_DIR="(.+)"/m.exec(fs.readFileSync(path.join(config, 'user-dirs.dirs'), 'utf8'))?.[1].replace(/^\$HOME(?=\/|$)/, () => home);
+    if (dir?.startsWith('/') && path.resolve(dir) !== path.resolve(home)) return path.normalize(dir);
+  } catch {}
+  return path.join(home, 'Downloads');
+}
+
 export const DEFAULTS = {
-  dir: path.join(os.homedir(), 'Downloads'),
+  dir: downloadsDir(),
   useCategories: true,
   connections: 16,
   maxActive: 4,
@@ -27,6 +36,7 @@ export const DEFAULTS = {
   trusted: [], // orígenes de la extensión de Firefox que el usuario ha permitido
   language: '',
   shutdownWhenDone: false,
+  remote: { enabled: false, password: '' }, // la clave del mando a distancia; se cifra como las demás
   providers: {
     qbittorrent: { enabled: false, url: 'http://127.0.0.1:8080', user: '', password: '' },
     jdownloader: { enabled: false, url: 'http://127.0.0.1:3128' },
@@ -205,8 +215,11 @@ export class Manager {
     this.tick();
   }
 
+  setRemote(remote) { this.settings.remote = remote; this.#writeSettings(); }
+
   publicSettings() {
     const s = structuredClone(this.settings);
+    delete s.remote;
     for (const p of Object.values(s.providers)) { p.hasPassword = !!p.password; delete p.password; }
     for (const l of s.logins) { l.hasPassword = !!l.password; delete l.password; }
     return s;

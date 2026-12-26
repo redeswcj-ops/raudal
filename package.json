@@ -1,6 +1,6 @@
 {
   "name": "raudal",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "license": "MIT",
   "description": "Gestor de descargas con segmentación dinámica que centraliza navegadores, JDownloader, qBittorrent y aria2/Motrix",
@@ -13,6 +13,8 @@
     "test": "node --test",
     "instalador": "powershell -NoProfile -ExecutionPolicy Bypass -File instalador/crear.ps1",
     "test:instalador": "powershell -NoProfile -ExecutionPolicy Bypass -File instalador/probar.ps1",
+    "instalador:linux": "node instalador/linux/crear.js",
+    "test:instalador:linux": "node instalador/linux/probar.js",
     "bench": "node scripts/bench.js",
     "bench:idm": "node scripts/bench-idm.js"
   }

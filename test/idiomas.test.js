@@ -15,6 +15,10 @@ test('la interfaz y los mensajes del servicio están traducidos', () => {
   add(app, /\], '([^']+)', (?:async )?f? ?=>/g);
   add(read('public/index.html').replace(/<head>[\s\S]*<\/head>/, ''), />\s*([^<>\s][^<>]*?)\s*</g);
   add(read('public/index.html'), /(?:placeholder|title|aria-label)="([^"]+)"/g);
+  const mando = read('web/public/mando/mando.js');
+  add(mando, /\b(?:t|b|nota|otraVez|Error)\('((?:[^'\\]|\\.)+)'/g);
+  add(mando, /(?:estado = |\? |: |\|\| )'([A-Z¿][^']{4,})'/g);
+  add(read('web/public/mando/index.html').replace(/<head>[\s\S]*<\/head>/, ''), />\s*([^<>\s][^<>]*?)\s*</g);
   const api = /^(HTTP |el servidor no )/;
   for (const f of fs.readdirSync(path.join(root, 'src'), { recursive: true }).filter(f => f.endsWith('.js')))
     for (const m of read('src/' + f).matchAll(/new \w*Error\((?:[^'`()\n]+\? (?=')|)(?:'\w+', )?(?!'\w+', )(?:'([^']+)'( \+)?|`([^`]+)`)/g)) {

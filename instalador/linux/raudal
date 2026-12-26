@@ -1,0 +1,26 @@
+#!/bin/sh
+# Abre Raudal con su propio Node.js, o lo quita del sistema con --desinstalar.
+app=$(dirname "$(readlink -f "$0")")
+case "${1:-}" in
+  --version) exec "$app/node" -p 'require(process.argv[1]).version' "$app/package.json" ;;
+  --desinstalar) ;;
+  *) exec "$app/node" "$app/bin/adm.js" "$@" ;;
+esac
+
+case "${LC_ALL:-${LC_MESSAGES:-${LANG:-es}}}" in es*) ES=1 ;; *) ES= ;; esac
+di() { if [ -n "$ES" ]; then printf '%s\n' "$1"; else printf '%s\n' "$2"; fi; }
+quitar() {
+  if [ ! -f "$app/archivos.txt" ] || [ "$app" != "$(readlink -f "$HOME/.local/lib/raudal")" ]; then di "Raudal no está instalado aquí." "Raudal is not installed here." >&2; exit 1; fi
+  "$app/node" "$app/bin/adm.js" --cerrar
+  case $? in 0|3) ;; *) di "No se pudo cerrar Raudal. Ciérralo e inténtalo otra vez." "Raudal could not be closed. Close it and try again." >&2; exit 1 ;; esac
+  if [ "$(readlink "$HOME/.local/bin/raudal")" = ../lib/raudal/raudal ]; then rm -f "$HOME/.local/bin/raudal"; fi
+  rm -f "$HOME/.local/share/applications/raudal.desktop" "$HOME/.config/autostart/raudal.desktop" "$HOME/.local/share/icons/hicolor/scalable/apps/raudal.svg"
+  rm -rf "$app"
+  if [ "${1:-}" = --borrar-datos ]; then
+    rm -rf "$HOME/.local/share/administrador-de-descargas"
+    di "Raudal y sus datos se han quitado. Tus descargas siguen en su carpeta." "Raudal and its data were removed. Your downloads are still in their folder."
+  else
+    di "Raudal se ha quitado. La lista de descargas y los ajustes se conservan en ~/.local/share/administrador-de-descargas" "Raudal was removed. The download list and settings are kept in ~/.local/share/administrador-de-descargas"
+  fi
+}
+quitar "${2:-}"; exit

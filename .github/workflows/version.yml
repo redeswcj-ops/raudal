@@ -1,4 +1,4 @@
-# Al subir una etiqueta vX.Y.Z crea un borrador de versión con el instalador hecho aquí.
+# Al subir una etiqueta vX.Y.Z crea un borrador de versión con los instaladores hechos aquí.
 # El APK se firma fuera de GitHub: se arrastra el de la versión anterior hasta que se suba otro.
 name: Versión
 on:
@@ -7,7 +7,27 @@ on:
 permissions:
   contents: write
 jobs:
+  linux:
+    if: github.repository == 'redeswcj-ops/raudal'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.1
+      - run: node --test --test-timeout=60000
+      - run: npm run test:instalador:linux
+      - run: npm run instalador:linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/Instalar-Raudal-*.sh
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
   windows:
+    needs: linux
     if: github.repository == 'redeswcj-ops/raudal'
     runs-on: windows-latest
     timeout-minutes: 20
@@ -22,6 +42,10 @@ jobs:
       - run: node --test --test-timeout=60000
       - run: npm run test:instalador
       - run: npm run instalador
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: linux
       - name: Borrador de la versión
         shell: bash
         env:
@@ -29,8 +53,9 @@ jobs:
         run: |
           mkdir salida
           cp "dist/Instalar-Raudal-${GITHUB_REF_NAME#v}.exe" salida/Instalar-Raudal.exe
+          cp "linux/Instalar-Raudal-${GITHUB_REF_NAME#v}.sh" salida/Instalar-Raudal-Linux.sh
           gh release download --pattern 'Raudal.apk*' --dir salida
           cd salida
-          sha256sum -b Instalar-Raudal.exe > Instalar-Raudal.exe.sha256
-          for f in *.exe *.apk; do test "$(cut -c1-64 "$f.sha256")" = "$(sha256sum -b "$f" | cut -c1-64)"; done
+          for f in *.exe *.sh; do sha256sum -b "$f" > "$f.sha256"; done
+          for f in *.exe *.sh *.apk; do test "$(cut -c1-64 "$f.sha256")" = "$(sha256sum -b "$f" | cut -c1-64)"; done
           gh release create "$GITHUB_REF_NAME" ./* --draft --verify-tag --title "Raudal ${GITHUB_REF_NAME#v}" --generate-notes

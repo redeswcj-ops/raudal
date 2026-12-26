@@ -1,4 +1,5 @@
 import { t, setLang, lang, LANGS } from './i18n.js';
+import { svg } from './qr.js';
 
 const $ = id => document.getElementById(id);
 let S = { downloads: [], providers: [], settings: {} }, filter = 'all', source = 'own';
@@ -126,6 +127,7 @@ function render() {
   if (S.quotaUntil) $('quota').textContent = t('Cuota de {0} agotada. Las descargas siguen el {1}.', size(S.settings.quota.mb * 1048576), new Date(S.quotaUntil).toLocaleString(lang()));
   $('lost').hidden = !S.lost;
   updateBanner(S.update);
+  if ($('remoteState')) $('remoteState').textContent = remoteState();
   if (S.grabbing && $('dlg').open && $('crawl')) $('crawl').textContent = t('{0} páginas revisadas, {1} enlaces', S.grabbing.pages, S.grabbing.links ?? 0);
 }
 
@@ -143,7 +145,7 @@ function updateBanner(u) {
 
 // Diálogos
 function dialog(title, body, okText, onOk, onCancel) {
-  const form = h('form', { method: 'dialog' }, h('h2', { textContent: t(title) }), ...body,
+  const form = h('form', { method: 'dialog' }, h('h2', { textContent: t(title) }), ...body.filter(x => x != null),
     h('div', { className: 'end' }, h('button', { type: 'button', textContent: t('Cancelar'), onclick: () => $('dlg').close() }), h('button', { className: 'primary', textContent: t(okText) })));
   const ok = form.querySelector('.primary');
   form.onsubmit = async e => { e.preventDefault(); ok.disabled = true; try { if (await onOk(form.elements) !== false) $('dlg').close(); } catch (x) { toast(x.message); } ok.disabled = false; };
@@ -209,6 +211,26 @@ function removeDlg(d) {
   dialog('Quitar descarga', [h('p', { textContent: done ? t('«{0}» saldrá de la lista.', d.name) : t('Se cancelará «{0}» y se borrará lo descargado hasta ahora.', d.name || d.url) }),
     done ? check('Borrar también el archivo del disco (no se puede deshacer)', 'del', false) : null], 'Quitar', f => post(`downloads/${d.id}/remove`, { deleteFile: !!f.del?.checked }));
 }
+const remoteState = () => !S.remote?.connected ? t('Conectando con el servicio del mando') : S.remote.phones ? t(S.remote.phones === 1 ? '{0} móvil conectado' : '{0} móviles conectados', S.remote.phones) : t('Listo. No hay ningún móvil conectado ahora.');
+async function remote() {
+  const { link } = await post('remote');
+  const change = what => run(async () => { await post('remote/' + what); await remote(); });
+  if (!link) return dialog('Mando a distancia', [
+    h('p', { textContent: t('Mira, pausa y añade desde el móvil las descargas de este PC, estés donde estés. El PC tiene que estar encendido.') }),
+    h('p', { className: 'hint', textContent: t('El móvil y el PC se comunican a través de un servidor de Raudal, que solo ve datos cifrados. El móvil no puede abrir archivos ni cambiar los ajustes.') }),
+  ], 'Activar', async () => { await post('remote/on'); await remote(); return false; });
+  const code = h('div', { className: 'qr', role: 'img', 'aria-label': t('Código QR del mando') });
+  code.innerHTML = svg(link);
+  dialog('Mando a distancia', [
+    h('div', { className: 'remote' }, code, h('div', {},
+      h('p', { textContent: t('Escanea el código con la cámara del móvil y abre el enlace. Queda vinculado para las próximas veces.') }),
+      h('p', { id: 'remoteState', role: 'status', textContent: remoteState() }),
+      h('p', { className: 'hint', textContent: t('No compartas este código: quien lo tenga puede manejar tus descargas. Si lo cambias, tendrás que vincular otra vez tus móviles.') }),
+      h('p', { className: 'stack' }, h('button', { type: 'button', textContent: t('Copiar el enlace'), onclick: run(async () => { await navigator.clipboard.writeText(link); toast('Enlace copiado'); }) }),
+        h('button', { type: 'button', textContent: t('Cambiar el código'), onclick: change('new') }), h('button', { type: 'button', textContent: t('Desactivar'), onclick: change('off') })))),
+  ], 'Cerrar', () => {});
+  $('dlg').querySelector('.end button').remove(); // con «Cerrar» basta
+}
 function settings() {
   const s = S.settings, pr = s.providers;
   const queues = editor(s.queues, queueCard), logins = editor(s.logins, loginCard);
@@ -219,7 +241,7 @@ function settings() {
     h('div', { className: 'two' }, field('Conexiones por archivo', 'connections', { type: 'number', min: 1, max: 32, value: s.connections }), field('Descargas simultáneas', 'maxActive', { type: 'number', min: 1, max: 20, value: s.maxActive }),
       field('Reintentos', 'retries', { type: 'number', min: 0, max: 100, value: s.retries }), field('Proxy', 'proxy', { value: s.proxy, placeholder: 'http://servidor:puerto' })),
     select('Idioma', 'language', [['', 'El del sistema'], ...LANGS], s.language),
-    check('Analizar cada archivo con Microsoft Defender al terminar', 'av', s.antivirus === 'defender'),
+    S.windows ? check('Analizar cada archivo con Microsoft Defender al terminar', 'av', s.antivirus === 'defender') : null,
     check('Avisar cuando haya una versión nueva', 'updates', s.checkUpdates),
     h('p', {}, h('button', { type: 'button', textContent: t('Buscar ahora'), onclick: run(async () => { const { version } = await post('update/check'); toast(version ? t('Hay una versión nueva: Raudal {0}.', version) : t('Ya tienes la última versión.')); }) }), ` Raudal ${S.version}`),
     h('h3', { textContent: t('Cuota de descarga') }),
@@ -235,7 +257,7 @@ function settings() {
     h('p', {}, h('button', { type: 'button', textContent: t('Cerrar la aplicación y detener las descargas'), onclick: act('quit') })),
   ], 'Guardar', f => post('settings', {
     dir: f.dir.value, useCategories: f.cats.checked, connections: f.connections.value, maxActive: f.maxActive.value, retries: f.retries.value, proxy: f.proxy.value, shutdownWhenDone: f.off.checked,
-    checkUpdates: f.updates.checked, language: f.language.value, antivirus: f.av.checked ? 'defender' : '', quota: { mb: f.quotaMb.value, hours: f.quotaHours.value }, queues: queues.read(), logins: logins.read(),
+    checkUpdates: f.updates.checked, language: f.language.value, antivirus: f.av?.checked ? 'defender' : '', quota: { mb: f.quotaMb.value, hours: f.quotaHours.value }, queues: queues.read(), logins: logins.read(),
     providers: Object.fromEntries(Object.keys(pr).map(id => [id, { enabled: f[id + '_on'].checked, url: f[id + '_url'].value, user: f[id + '_user']?.value, password: f[id + '_pw']?.value }])),
   }));
 }
@@ -290,7 +312,7 @@ function grabDlg() {
 }
 
 $('add').onclick = () => add();
-$('settings').onclick = settings;
+$('settings').onclick = settings; $('remote').onclick = run(remote);
 $('grab').onclick = grabDlg;
 $('pauseAll').onclick = act('downloads/all/pause'); $('resumeAll').onclick = act('downloads/all/resume'); $('clear').onclick = act('downloads/all/clear');
 $('limit').onchange = run(() => post('settings', { limit: $('limit').value * 1024 }));

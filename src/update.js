@@ -7,7 +7,7 @@ import { HttpError, open } from './net.js';
 
 export const REPO = process.env.ADM_VERSIONES || 'https://github.com/redeswcj-ops/raudal';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const NAME = 'Instalar-Raudal.exe', MAX = 400 * 1048576;
+const LINUX = process.platform === 'linux', MAX = 400 * 1048576;
 
 export function newer(a, b) {
   const [x, y] = [a, b].map(v => v.split('.').map(Number));
@@ -19,8 +19,8 @@ export function newer(a, b) {
 export class Updater {
   state = null; // { version, page, installable, status: '' | 'downloading' | 'installing', percent, error }
   #ac = new AbortController();
-  constructor({ version, dir, settings, repo = REPO, installed = process.platform === 'win32' && fs.existsSync(path.join(ROOT, 'archivos.txt')), run = launch }) {
-    Object.assign(this, { version, settings, repo, installed, run, dir: path.join(dir, 'actualizacion') });
+  constructor({ version, dir, settings, repo = REPO, name = LINUX ? 'Instalar-Raudal-Linux.sh' : 'Instalar-Raudal.exe', installed = (LINUX || process.platform === 'win32') && fs.existsSync(path.join(ROOT, 'archivos.txt')), run = launch }) {
+    Object.assign(this, { version, settings, repo, name, installed, run, dir: path.join(dir, 'actualizacion') });
     this.#clean();
   }
 
@@ -55,7 +55,7 @@ export class Updater {
   }
 
   async #download(s) {
-    const base = `${this.repo}/releases/download/v${s.version}/${NAME}`;
+    const base = `${this.repo}/releases/download/v${s.version}/${this.name}`;
     const sum = await this.#get(base + '.sha256');
     if (sum.res.statusCode !== 200) { sum.res.destroy(); throw new HttpError(sum.res.statusCode); }
     let text = '';
@@ -68,7 +68,7 @@ export class Updater {
     const total = +res.headers['content-length'] || 0, hash = crypto.createHash('sha256');
     this.#clean();
     fs.mkdirSync(this.dir, { recursive: true });
-    const file = path.join(this.dir, NAME), fh = await fs.promises.open(file, 'w');
+    const file = path.join(this.dir, this.name), fh = await fs.promises.open(file, 'w');
     let n = 0;
     try {
       for await (const c of res) {
@@ -88,7 +88,7 @@ export class Updater {
 
 function launch(file) {
   return new Promise((ok, no) => {
-    const p = spawn(file, ['/silencioso', '/segundo-plano'], { detached: true, stdio: 'ignore' });
+    const p = spawn(LINUX ? 'sh' : file, LINUX ? [file, '--silencioso'] : ['/silencioso', '/segundo-plano'], { detached: true, stdio: 'ignore' });
     p.on('error', no);
     p.on('close', code => code ? no(new Error('El instalador no pudo terminar')) : ok());
     p.unref();

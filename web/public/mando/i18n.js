@@ -1,0 +1,129 @@
+// El español es el idioma base y su texto es la clave. Para añadir un idioma basta otro diccionario.
+const EN = {
+  // Ventana
+  'Raudal': 'Raudal', 'Filtros': 'Filters', 'Gestores': 'Managers', 'Ajustes': 'Settings', 'Añadir enlaces': 'Add links',
+  'Extraer de una página': 'Grab from a page', 'Pausar todo': 'Pause all', 'Reanudar todo': 'Resume all', 'Quitar completadas': 'Clear completed', 'Buscar': 'Search', 'Buscar descargas': 'Search downloads',
+  'Se perdió la conexión con el servicio. Vuelve a abrir la aplicación.': 'Lost connection to the service. Open the app again.', 'Límite global (KB/s)': 'Global limit (KB/s)', '0 = sin límite': '0 = no limit',
+  'Todas': 'All', 'En curso': 'In progress', 'En cola': 'Queued', 'Pausadas': 'Paused', 'Con error': 'Failed', 'Completadas': 'Completed',
+  'Video': 'Video', 'Música': 'Music', 'Imágenes': 'Images', 'Documentos': 'Documents', 'Comprimidos': 'Archives', 'Programas': 'Programs', 'Otros': 'Other',
+  'conectar': 'connect', 'sin conexión': 'offline', 'Nada que mostrar aquí.': 'Nothing to show here.', 'Velocidad total: {0}': 'Total speed: {0}',
+  'Pega un enlace con «Añadir enlaces» o instala la extensión para capturar las descargas del navegador.': 'Paste a link with “Add links”, or install the extension to capture browser downloads.',
+  'El navegador envió {0} enlaces.': 'The browser sent {0} links.', 'Elegir cuáles bajar': 'Choose which to download',
+  'Una extensión de Firefox quiere enviar descargas a esta aplicación. Permítelo solo si acabas de instalarla.': 'A Firefox extension wants to send downloads to this app. Allow it only if you have just installed it.',
+  'Permitir': 'Allow', 'Rechazar': 'Reject', 'Cuota de {0} agotada. Las descargas siguen el {1}.': '{0} quota used up. Downloads continue on {1}.',
+  // Estados
+  '{0} de {1} ({2} %)': '{0} of {1} ({2}%)', 'Esperando el enlace nuevo: vuelve a pulsar la descarga en tu navegador': 'Waiting for the new link: click the download again in your browser',
+  'faltan {0}': '{0} left', '{0} conexión': '{0} connection', '{0} conexiones': '{0} connections', 'Comprobando la suma de verificación': 'Checking the checksum', 'Analizando con el antivirus': 'Scanning with the antivirus',
+  'suma verificada': 'checksum verified', 'sin virus': 'no viruses found', 'el antivirus no pudo analizarlo': 'the antivirus could not scan it', 'Error': 'Error', 'En pausa': 'Paused',
+  'El servidor no permite reanudar: empezará de nuevo': 'The server cannot resume: it will start over', 'En espera por la cuota de descarga': 'Waiting for the download quota',
+  'Cola «{0}», de {1} a {2}': 'Queue “{0}”, {1} to {2}', 'Cola «{0}», con el horario desactivado': 'Queue “{0}”, schedule turned off', 'Cola «{0}»': 'Queue “{0}”', 'Programada': 'Scheduled',
+  // Acciones
+  'Reanudar': 'Resume', 'Pausar': 'Pause', 'Quitar': 'Remove', 'Abrir': 'Open', 'Carpeta': 'Folder', 'Reiniciar': 'Restart', 'Reintentar': 'Retry', 'Renovar enlace': 'Renew link', 'Cancelar': 'Cancel', 'Descargar': 'Download',
+  '¿Quitar «{0}» de la lista? El archivo no se borra.': 'Remove “{0}” from the list? The file is not deleted.',
+  // Añadir
+  'Enlaces': 'Links', 'Uno por línea. Para series usa rangos: foto[01-20].jpg': 'One per line. For series use ranges: photo[01-20].jpg', 'O carga una lista (.txt o exportación .ef2 de IDM)': 'Or load a list (.txt or an IDM .ef2 export)',
+  'Descargar con': 'Download with', 'Esta aplicación': 'This app', 'Cuándo': 'When', 'Ahora': 'Now', 'Nombre (opcional)': 'Name (optional)', 'Carpeta (opcional)': 'Folder (optional)', 'Conexiones': 'Connections',
+  'Límite (KB/s)': 'Limit (KB/s)', 'Suma de verificación (opcional)': 'Checksum (optional)', 'MD5, SHA-1, SHA-256 o SHA-512': 'MD5, SHA-1, SHA-256 or SHA-512',
+  'Consultando el archivo': 'Checking the file', 'tamaño desconocido': 'unknown size', 'se puede reanudar': 'can be resumed', 'el servidor no permite reanudar': 'the server cannot resume',
+  'No se encontraron enlaces': 'No links found', '{0} enlaces encontrados': '{0} links found', 'Descargar elegidos': 'Download selected', 'Marca al menos un enlace': 'Select at least one link',
+  'Conserva lo ya descargado. Antes de continuar se comprueba que el enlace nuevo sea del mismo archivo.': 'Keeps what is already downloaded. Before continuing, the new link is checked to be the same file.',
+  'Enlace nuevo': 'New link', 'Déjalo vacío para capturarlo con la extensión: vuelve a pulsar la descarga en tu navegador.': 'Leave it empty to capture it with the extension: click the download again in your browser.',
+  'Abrir la página de origen': 'Open the source page', 'Renovar': 'Renew', 'Quitar descarga': 'Remove download', '«{0}» saldrá de la lista.': '“{0}” will leave the list.',
+  'Se cancelará «{0}» y se borrará lo descargado hasta ahora.': '“{0}” will be cancelled and what was downloaded so far will be deleted.', 'Borrar también el archivo del disco (no se puede deshacer)': 'Also delete the file from disk (cannot be undone)',
+  // Rastreo
+  'Dirección de la página': 'Page address', 'Alcance': 'Scope', 'Solo esta página': 'This page only', 'Un nivel de enlaces': 'One level of links', 'Dos niveles': 'Two levels', 'Tres niveles': 'Three levels', 'Cinco niveles': 'Five levels',
+  'Máximo de páginas': 'Maximum pages', 'Sin salir de la carpeta de esa página': 'Stay inside that page’s folder', 'No sale del sitio, respeta su robots.txt y espera entre páginas.': 'Stays on the site, follows its robots.txt and pauses between pages.',
+  'Buscar enlaces': 'Find links', '{0} páginas revisadas, {1} enlaces': '{0} pages checked, {1} links',
+  // Ajustes
+  'Dirección': 'Address', 'Conectar': 'Connect', 'Contraseña o clave': 'Password or key', 'Contraseña': 'Password', 'Guardada; escribe para cambiarla': 'Saved; type to change it', 'Carpeta de descargas': 'Download folder',
+  'Ordenar en subcarpetas por tipo de archivo': 'Sort into subfolders by file type', 'Conexiones por archivo': 'Connections per file', 'Descargas simultáneas': 'Simultaneous downloads', 'Reintentos': 'Retries', 'Proxy': 'Proxy',
+  'Idioma': 'Language', 'El del sistema': 'System language', 'Español': 'Español', 'English': 'English', 'Analizar cada archivo con Microsoft Defender al terminar': 'Scan every finished file with Microsoft Defender',
+  'Las contraseñas se guardan cifradas con tu cuenta de Windows y solo se envían al servidor indicado.': 'Passwords are stored encrypted with your Windows account and sent only to the server shown.',
+  'No se pudieron leer las contraseñas guardadas. Vuelve a escribirlas en Ajustes.': 'The saved passwords could not be read. Enter them again in Settings.',
+  'Avisar cuando haya una versión nueva': 'Tell me when there is a new version', 'Buscar ahora': 'Check now', 'Ya tienes la última versión.': 'You already have the latest version.',
+  'Hay una versión nueva: Raudal {0}.': 'New version available: Raudal {0}.', 'Ver los cambios': 'See what changed', 'Actualizar': 'Update', 'Bajando Raudal {0}: {1} %': 'Downloading Raudal {0}: {1}%',
+  'Instalando Raudal {0}. La ventana se recarga al terminar y las descargas siguen donde estaban.': 'Installing Raudal {0}. The window reloads when it finishes and downloads pick up where they were.',
+  'No se pudo actualizar: {0}': 'Could not update: {0}', 'No hay ninguna versión nueva que instalar': 'There is no new version to install',
+  'La versión nueva no trae una suma de verificación válida': 'The new version does not include a valid checksum', 'El instalador es demasiado grande': 'The installer is too large',
+  'El instalador descargado no coincide con su suma de verificación': 'The downloaded installer does not match its checksum', 'El instalador no pudo terminar': 'The installer could not finish',
+  'Cuota de descarga': 'Download quota', 'Máximo (MB)': 'Maximum (MB)', 'Cada (horas)': 'Every (hours)', 'Colas con horario': 'Scheduled queues', 'Añadir cola': 'Add queue', 'Sitios con contraseña': 'Sites with a password',
+  'Las contraseñas se guardan sin cifrar en este equipo y solo se envían al servidor indicado.': 'Passwords are stored unencrypted on this computer and sent only to the server shown.', 'Añadir sitio': 'Add site',
+  'Nombre': 'Name', 'Usar este horario': 'Use this schedule', 'Empieza': 'Starts', 'Termina': 'Ends', 'Descargas simultáneas en esta cola': 'Simultaneous downloads in this queue', '0 = las generales': '0 = the general setting',
+  'Buscar versiones nuevas cada (horas)': 'Check for new versions every (hours)', '0 = nunca. Vuelve a bajar los archivos que cambien.': '0 = never. Files that change are downloaded again.',
+  'Usuario': 'User', 'Servidor': 'Server', 'Tipo': 'Type', 'Usuario y contraseña (web o FTP)': 'User and password (web or FTP)', 'NTLM (DOMINIO\\usuario)': 'NTLM (DOMAIN\\user)', 'Mi sesión de Windows': 'My Windows session',
+  'Apagar el equipo al terminar todas las descargas (solo la próxima vez)': 'Shut down the computer when all downloads finish (next time only)', 'Guardar': 'Save', 'Cerrar la aplicación y detener las descargas': 'Close the app and stop downloads',
+  'En JDownloader: Ajustes, Ajustes avanzados, busca «RemoteAPI» y activa «Deprecated Api». Reinicia JDownloader.': 'In JDownloader: Settings, Advanced Settings, search for “RemoteAPI” and enable “Deprecated Api”. Restart JDownloader.',
+  'En qBittorrent: Opciones, Interfaz web, activa el control remoto y define usuario y contraseña.': 'In qBittorrent: Options, Web UI, enable remote control and set a user and password.',
+  'Motrix usa http://127.0.0.1:16800/jsonrpc. La clave está en sus ajustes avanzados.': 'Motrix uses http://127.0.0.1:16800/jsonrpc. The key is in its advanced settings.',
+  // Mando a distancia
+  'Mando a distancia': 'Remote control', 'Activar': 'Turn on', 'Desactivar': 'Turn off', 'Cerrar': 'Close', 'Cambiar el código': 'Change the code', 'Copiar el enlace': 'Copy the link', 'Enlace copiado': 'Link copied', 'Código QR del mando': 'Remote control QR code',
+  'Mira, pausa y añade desde el móvil las descargas de este PC, estés donde estés. El PC tiene que estar encendido.': 'See, pause and add this PC’s downloads from your phone, wherever you are. The PC has to be on.',
+  'El móvil y el PC se comunican a través de un servidor de Raudal, que solo ve datos cifrados. El móvil no puede abrir archivos ni cambiar los ajustes.': 'The phone and the PC communicate through a Raudal server that only sees encrypted data. The phone cannot open files or change settings.',
+  'Escanea el código con la cámara del móvil y abre el enlace. Queda vinculado para las próximas veces.': 'Scan the code with your phone’s camera and open the link. It stays linked for next time.',
+  'No compartas este código: quien lo tenga puede manejar tus descargas. Si lo cambias, tendrás que vincular otra vez tus móviles.': 'Do not share this code: anyone who has it can control your downloads. If you change it, you will have to link your phones again.',
+  'Conectando con el servicio del mando': 'Connecting to the remote control service', 'Listo. No hay ningún móvil conectado ahora.': 'Ready. No phone is connected right now.', '{0} móvil conectado': '{0} phone connected', '{0} móviles conectados': '{0} phones connected',
+  'Mando de Raudal': 'Raudal remote', 'Vincula este móvil con tu PC': 'Link this phone to your PC', 'Abre Raudal en el PC y entra en «Mando a distancia».': 'Open Raudal on the PC and go to “Remote control”.', 'Pulsa «Activar» y escanea el código con la cámara del móvil.': 'Click “Turn on” and scan the code with your phone’s camera.',
+  'O pega aquí el enlace que muestra el PC': 'Or paste here the link shown on the PC', 'Vincular': 'Link', 'Ese enlace no es del mando. Copia el que muestra Raudal en el PC.': 'That is not a remote control link. Copy the one Raudal shows on the PC.',
+  'Desvincular este móvil': 'Unlink this phone', '¿Desvincular este móvil? Para volver a usarlo tendrás que escanear el código otra vez.': 'Unlink this phone? To use it again you will have to scan the code again.',
+  'Uno por línea. Los descarga tu PC.': 'One per line. Your PC downloads them.', 'Tu PC ya lo está descargando.': 'Your PC has added it.', 'Conectando': 'Connecting', 'Conectado': 'Connected', 'Sin conexión': 'Offline', 'PC desconectado': 'PC offline', 'Completada': 'Completed',
+  'Hay demasiados móviles conectados': 'Too many phones connected', 'Hay demasiados móviles conectados a la vez. Cierra el mando en alguno.': 'Too many phones are connected at once. Close the remote on one of them.', 'No hay conexión. Se vuelve a intentar sola.': 'No connection. Retrying automatically.',
+  'Tu PC no está conectado. Comprueba que está encendido y con Raudal abierto. Si cambiaste el código, escanéalo otra vez.': 'Your PC is not connected. Check that it is on and Raudal is open. If you changed the code, scan it again.',
+  'Se cortó la conexión con el PC': 'The connection to the PC was lost', 'El PC no respondió': 'The PC did not respond', 'No hay descargas. Pulsa «Añadir enlaces» para empezar una.': 'No downloads. Tap “Add links” to start one.', 'Se muestran {0} de {1}.': 'Showing {0} of {1}.',
+  // Mensajes del servicio
+  'No hay espacio suficiente en el disco': 'Not enough disk space', 'El enlace nuevo no permite reanudar': 'The new link cannot resume', 'El enlace nuevo corresponde a otro archivo (tamaño distinto)': 'The new link is a different file (size differs)',
+  'El enlace nuevo corresponde a otro archivo (contenido distinto)': 'The new link is a different file (content differs)', 'Conexión detenida': 'Connection stalled', 'La descarga quedó incompleta': 'The download is incomplete',
+  'El servidor devolvió un rango que no corresponde al archivo': 'The server returned a range that does not match the file', 'La conexión se cortó': 'The connection dropped', 'El archivo no coincide con la suma {0} indicada': 'The file does not match the given {0} checksum',
+  'El antivirus detectó una amenaza. El archivo no se ha guardado; quítalo de la lista para borrarlo.': 'The antivirus found a threat. The file was not saved; remove it from the list to delete it.',
+  '{0}: el enlace caducó o exige iniciar sesión. Usa «Renovar enlace».': '{0}: the link expired or requires signing in. Use “Renew link”.', 'El archivo ya no existe en el servidor (HTTP 404)': 'The file no longer exists on the server (HTTP 404)',
+  'El servidor exige usuario y contraseña. Añádelos en «Sitios con contraseña».': 'The server requires a user and password. Add them under “Sites with a password”.', 'No se encontró el servidor; revisa la dirección o la conexión': 'Server not found; check the address or your connection',
+  'El servidor rechazó la conexión': 'The server refused the connection', 'El disco está lleno': 'The disk is full', 'El archivo supera el tamaño máximo de esta unidad (4 GB en FAT32)': 'The file exceeds this drive’s maximum size (4 GB on FAT32)',
+  'Sin permiso para escribir en la carpeta de destino': 'No permission to write to the destination folder', 'Gestor no conectado': 'Manager not connected', 'qBittorrent pide usuario y contraseña': 'qBittorrent asks for a user and password',
+  'La clave RPC de aria2 no es correcta': 'The aria2 RPC key is wrong', 'qBittorrent bloqueó el acceso por intentos fallidos': 'qBittorrent blocked access after failed attempts', 'Usuario o contraseña de qBittorrent incorrectos': 'Wrong qBittorrent user or password',
+  'qBittorrent rechazó la orden': 'qBittorrent rejected the command', 'qBittorrent no aceptó el enlace': 'qBittorrent did not accept the link', 'JDownloader rechazó la orden (HTTP {0})': 'JDownloader rejected the command (HTTP {0})', 'Identificador no válido': 'Invalid identifier',
+  'Suma de verificación no válida: usa MD5, SHA-1, SHA-256 o SHA-512': 'Invalid checksum: use MD5, SHA-1, SHA-256 or SHA-512', 'Solo se admiten enlaces HTTP, HTTPS y FTP': 'Only HTTP, HTTPS and FTP links are supported', 'Demasiadas redirecciones': 'Too many redirects',
+  'El servidor no responde': 'The server is not responding', 'Para guardar vídeo HLS hace falta instalar ffmpeg': 'Saving HLS video requires ffmpeg to be installed', 'ffmpeg no pudo guardar el vídeo: {0}': 'ffmpeg could not save the video: {0}',
+  'La carpeta debe ser una ruta completa': 'The folder must be a full path', 'Esa descarga ya no está en la lista': 'That download is no longer in the list', 'El proxy debe tener la forma http://servidor:puerto': 'The proxy must look like http://server:port', 'Hora no válida': 'Invalid time',
+  'Cada cola necesita un nombre': 'Every queue needs a name', 'Cada acceso necesita un servidor': 'Every login needs a server', 'Dirección no válida para {0}': 'Invalid address for {0}', 'No hay ningún enlace válido': 'There is no valid link',
+  'La suma de verificación solo vale para un enlace': 'A checksum only works with a single link', 'El archivo todavía no está listo': 'The file is not ready yet', 'Operación desconocida': 'Unknown operation', 'Ya hay una búsqueda de enlaces en marcha': 'A link search is already running',
+  'Se esperaba JSON': 'JSON expected', 'Petición demasiado grande': 'Request too large', 'Petición no válida': 'Invalid request', 'El archivo ya no está en esa carpeta': 'The file is no longer in that folder', 'No se encontró curl, necesario para este enlace': 'curl, needed for this link, was not found',
+  'El servidor no respondió': 'The server did not respond', 'La página respondió HTTP {0}': 'The page answered HTTP {0}', 'Escribe una dirección web completa': 'Enter a full web address', 'La sesión de Windows solo está disponible en Windows': 'The Windows session is only available on Windows',
+  'La conexión falló: {0}': 'The connection failed: {0}', 'El servidor FTP no da acceso a esa carpeta': 'The FTP server denies access to that folder', 'El certificado del servidor no es de confianza': 'The server certificate is not trusted',
+  'El servidor FTP rechazó el usuario o la contraseña': 'The FTP server rejected the user or password', 'El archivo ya no existe en el servidor': 'The file no longer exists on the server',
+  'El archivo cambió en el servidor; hay que reiniciar la descarga': 'The file changed on the server; the download must be restarted',
+};
+export const DICTIONARIES = { en: EN };
+export const LANGS = [['es', 'Español'], ['en', 'English']];
+
+let current = 'es', original;
+export const lang = () => current;
+const fill = (s, a) => s.replace(/\{(\d)\}/g, (_, i) => a[i] ?? '');
+
+/** Traduce un texto. Los mensajes del servicio llegan ya completos y se reconocen por su plantilla. */
+export function t(s, ...a) {
+  const d = DICTIONARIES[current];
+  if (!d) return fill(s, a);
+  if (Object.hasOwn(d, s)) return fill(d[s], a);
+  if (!a.length) for (const [k, v] of Object.entries(d)) {
+    if (!k.includes('{0}') || k.replace(/\{\d\}/g, '').length < 12) continue;
+    const m = new RegExp('^' + k.split(/\{\d\}/).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(.*)') + '$', 's').exec(s);
+    if (m) return fill(v, m.slice(1));
+  }
+  return fill(s, a);
+}
+
+/** Cambia el idioma de la página; devuelve true si cambió. */
+export function setLang(l) {
+  const next = LANGS.some(([k]) => k === l) ? l : globalThis.navigator?.language?.startsWith('es') ? 'es' : 'en';
+  if (next === current && original) return false;
+  current = next;
+  if (!globalThis.document) return true;
+  if (!original) {
+    original = [];
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) { const n = walk.currentNode, s = n.data.trim(); if (s && !['SCRIPT', 'STYLE'].includes(n.parentNode.tagName)) original.push([v => { n.data = n.data.replace(n.data.trim(), v); }, s]); }
+    for (const a of ['placeholder', 'title', 'aria-label']) for (const e of document.querySelectorAll(`[${a}]`)) original.push([v => e.setAttribute(a, v), e.getAttribute(a)]);
+  }
+  document.documentElement.lang = current;
+  for (const [set, s] of original) set(t(s));
+  return true;
+}

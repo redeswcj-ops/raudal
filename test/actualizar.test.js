@@ -15,7 +15,7 @@ async function setup(t, { latest = '0.5.0', sum, installed = true, run } = {}) {
     if (q.url.endsWith('.sha256')) return s.end(sum ?? sha(exe) + '  Instalar-Raudal.exe\n');
     s.writeHead(404); s.end();
   });
-  const u = new Updater({ version: '0.4.0', dir, settings: { proxy: '' }, repo: srv.url, installed, run: run ?? (f => ran.push(sha(fs.readFileSync(f)))) });
+  const u = new Updater({ version: '0.4.0', dir, settings: { proxy: '' }, repo: srv.url, name: 'Instalar-Raudal.exe', installed, run: run ?? (f => ran.push(sha(fs.readFileSync(f)))) });
   t.after(() => { u.close(); srv.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   return { u, exe, ran, dir };
 }

@@ -7,9 +7,10 @@ El objetivo es llegar a una versión 1.0 que pueda sustituir a IDM en el uso dia
 | 1. Instalable | 0.3 | Un `.exe` que instala, actualiza y desinstala | Hecha |
 | Android | 0.3 | App que descarga en el propio teléfono | Hecha |
 | 2. Seguridad y actualizaciones | 0.4 | Contraseñas cifradas y aviso de versión nueva | Hecha |
-| 3. Fiabilidad en Internet | 0.5 | Resultados con sitios reales, no solo simulados | Pendiente |
-| 4. Navegadores | 0.6 | Extensión instalable sin modo de desarrollador | Pendiente |
-| 5. Vídeo | 0.7 | Más formatos y sin instalar ffmpeg aparte | Pendiente |
+| Mando a distancia y Linux | 0.5 | Manejar el ordenador desde el móvil, e instalador para Linux | Hecha |
+| 3. Fiabilidad en Internet | 0.6 | Resultados con sitios reales, no solo simulados | Pendiente |
+| 4. Navegadores | 0.7 | Extensión instalable sin modo de desarrollador | Pendiente |
+| 5. Vídeo | 0.8 | Más formatos y sin instalar ffmpeg aparte | Pendiente |
 | 6. Versión 1.0 | 1.0 | Uso diario sin fallos graves | Pendiente |
 
 ## Fase 1. Instalable

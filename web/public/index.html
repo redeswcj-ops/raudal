@@ -2,9 +2,9 @@
 <html lang="es">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Raudal, gestor de descargas para Windows y Android</title>
+<title>Raudal, gestor de descargas para Windows, Linux y Android</title>
 <meta name="description" content="Raudal reúne en una ventana las descargas del navegador, JDownloader, qBittorrent y aria2, y descarga por su cuenta con varias conexiones.">
-<meta property="og:title" content="Raudal, gestor de descargas para Windows y Android"><meta property="og:url" content="https://raudal.wicer.app/">
+<meta property="og:title" content="Raudal, gestor de descargas para Windows, Linux y Android"><meta property="og:url" content="https://raudal.wicer.app/">
 <meta property="og:description" content="Todas tus descargas, en un solo cauce."><meta property="og:image" content="https://raudal.wicer.app/app.png">
 <link rel="canonical" href="https://raudal.wicer.app/"><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/estilo.css">
 </head>
@@ -13,8 +13,8 @@
   <div class="marca"><img src="/icon.svg" alt="" width="34" height="34">Raudal</div>
   <h1>Todas tus descargas, en un solo cauce</h1>
   <p class="lema">Raudal descarga lo que captura en el navegador y te deja controlar JDownloader, qBittorrent y aria2 desde la misma ventana.</p>
-  <p><a class="boton" href="https://github.com/redeswcj-ops/raudal/releases/latest/download/Instalar-Raudal.exe">Descargar para Windows</a> <a class="boton" href="https://github.com/redeswcj-ops/raudal/releases/latest/download/Raudal.apk">Descargar para Android</a></p>
-  <p class="nota">Versión 0.4 para Windows 10 y 11 de 64 bits, y para Android 10 o posterior.</p>
+  <p><a class="boton" href="https://github.com/redeswcj-ops/raudal/releases/latest/download/Instalar-Raudal.exe">Descargar para Windows</a> <a class="boton" href="https://github.com/redeswcj-ops/raudal/releases/latest/download/Instalar-Raudal-Linux.sh">Descargar para Linux</a> <a class="boton" href="https://github.com/redeswcj-ops/raudal/releases/latest/download/Raudal.apk">Descargar para Android</a></p>
+  <p class="nota">Versión 0.5 para Windows 10 y 11 y Linux, de 64 bits, y para Android 10 o posterior.</p>
   <div class="rio">
     <ul><li>Navegador</li><li>JDownloader</li><li>qBittorrent</li><li>aria2</li></ul>
     <svg viewBox="0 0 800 150" preserveAspectRatio="none" aria-hidden="true"><g fill="none" stroke-width="12" stroke-linecap="round">
@@ -42,22 +42,29 @@
     </dl>
   </section>
   <section>
+    <h2>Maneja tu ordenador desde el móvil</h2>
+    <p>Activa el mando a distancia en Raudal y escanea el código QR con el teléfono. Verás las descargas del ordenador y podrás añadir enlaces, pausar, reanudar y quitar desde cualquier sitio, sin instalar nada. El ordenador tiene que estar encendido.</p>
+    <p>Lo que se envían el móvil y el ordenador va cifrado de extremo a extremo y la clave solo está en ese código. El servidor que los une no puede leerlo.</p>
+    <p><a href="/mando/">Abrir el mando</a></p>
+  </section>
+  <section>
     <h2>En el teléfono</h2>
     <p>La app de Android descarga en el propio teléfono, con varias conexiones, pausa y reanudación. Comparte un enlace desde el navegador y el archivo queda en Descargas/Raudal. Si sale una versión nueva, te avisa.</p>
-    <p>Las funciones de la lista anterior y el control de otros gestores son solo de la versión para Windows.</p>
+    <p>Las funciones de la lista anterior y el control de otros gestores son solo de la versión para ordenador.</p>
   </section>
   <section>
     <h2>Tus descargas se quedan en tu equipo</h2>
-    <p>Raudal no tiene cuentas, anuncios ni estadísticas de uso. Funciona en tu ordenador o en tu teléfono y solo se conecta a los sitios de los que descargas y a los gestores que tú actives. También consulta en GitHub si hay una versión nueva; puedes desactivarlo en Ajustes.</p>
-    <p>En Windows, las contraseñas que guardas se cifran con tu cuenta.</p>
+    <p>Raudal no tiene cuentas, anuncios ni estadísticas de uso. Funciona en tu ordenador o en tu teléfono y solo se conecta a los sitios de los que descargas y a los gestores que tú actives. Si activas el mando a distancia, usa además nuestro servidor de enlace, que solo ve mensajes cifrados. También consulta en GitHub si hay una versión nueva; puedes desactivarlo en Ajustes.</p>
+    <p>En Windows, las contraseñas que guardas se cifran con tu cuenta. En Linux se guardan sin cifrar, en un archivo que solo puede leer tu usuario.</p>
   </section>
   <section>
     <h2>Antes de instalarlo</h2>
     <ul class="avisos">
-      <li>El instalador no tiene firma digital, así que Windows puede mostrar un aviso al abrirlo. Antes de seguir, compara su suma SHA-256 con <a href="https://github.com/redeswcj-ops/raudal/releases/latest/download/Instalar-Raudal.exe.sha256">la publicada</a>. Si coincide, pulsa «Más información» y «Ejecutar de todas formas»; si no, no lo abras. En el README está el comando.</li>
+      <li>El instalador de Windows no tiene firma digital, así que Windows puede mostrar un aviso al abrirlo. Antes de seguir, compara su suma SHA-256 con <a href="https://github.com/redeswcj-ops/raudal/releases/latest/download/Instalar-Raudal.exe.sha256">la publicada</a>. Si coincide, pulsa «Más información» y «Ejecutar de todas formas»; si no, no lo abras. En el README está el comando.</li>
+      <li>En Linux, abre un terminal en la carpeta de la descarga y escribe <code>sh Instalar-Raudal-Linux.sh --abrir</code>. Hace falta una distribución de 64 bits con glibc 2.28 o posterior. No uses sudo.</li>
       <li>La app de Android no está en Google Play: el teléfono te pedirá permiso para instalarla.</li>
       <li>La extensión aún no está en las tiendas: se carga a mano con el modo de desarrollador.</li>
-      <li>Si tienes la 0.3, instala la 0.4 encima: conserva tus ajustes y descargas. Desde ella, Raudal ya avisa de las versiones nuevas.</li>
+      <li>Si tienes la 0.4, pulsa «Actualizar» cuando Raudal avise. Desde la 0.3, instala la nueva encima: conserva tus ajustes y descargas.</li>
     </ul>
     <p><a href="https://github.com/redeswcj-ops/raudal#readme">Instrucciones y código en GitHub</a></p>
   </section>

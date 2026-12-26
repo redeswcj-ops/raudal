@@ -9,11 +9,12 @@ import { Manager } from './manager.js';
 import { Providers } from './providers/index.js';
 import { probe, via } from './net.js';
 import { Updater } from './update.js';
+import { Remote } from './remote.js';
 import { crawl } from './crawl.js';
 import { isHls } from './hls.js';
 import { categoryOf, isHttp, isLink, nameFromHeaders, nameFromUrl, parseUrls } from './util.js';
 
-export const VERSION = '0.4.0';
+export const VERSION = '0.5.0';
 export const PORT = Number(process.env.ADM_PORT) || 17890;
 // La carpeta y el identificador de /api/ping conservan el nombre anterior: así siguen valiendo los datos guardados.
 export const DATA = process.env.ADM_DATA || (process.platform === 'win32'
@@ -22,9 +23,9 @@ export const DATA = process.env.ADM_DATA || (process.platform === 'win32'
 // El navegador fija el Origin; el ID sale de la clave pública de extension/manifest.json.
 const EXTENSION = 'chrome-extension://mkeghaiggmlegoefaaloenlomfkicmma';
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
-const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/i18n.js': ['i18n.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/icon.svg': ['icon.svg', 'image/svg+xml'] };
+const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/i18n.js': ['i18n.js', 'text/javascript'], '/qr.js': ['qr.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/icon.svg': ['icon.svg', 'image/svg+xml'] };
 
-export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updates = {}, autoCheck = false } = {}) {
+export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updates = {}, remote: remoteOptions = {}, autoCheck = false } = {}) {
   fs.mkdirSync(data, { recursive: true });
   const tokenFile = path.join(data, 'token');
   if (!fs.existsSync(tokenFile)) fs.writeFileSync(tokenFile, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
@@ -38,12 +39,13 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
   const mgr = new Manager(data);
   const providers = new Providers(mgr.settings);
   const updater = new Updater({ version: VERSION, dir: data, settings: mgr.settings, ...updates });
+  const remote = new Remote({ mgr, providers, api, ...remoteOptions });
   const clients = new Set();
   let pairing = null; // Firefox que pide conectarse y espera el permiso del usuario
   let grabbing = null;
   let inbox = []; // enlaces enviados por la extensión, a la espera de que el usuario elija
 
-  const state = () => ({ downloads: mgr.snapshot(), providers: Object.values(providers.state), settings: mgr.publicSettings(), inbox: inbox.length, pairing, quotaUntil: mgr.quotaUntil, grabbing: grabbing?.progress ?? null, version: VERSION, update: updater.state, sealed: mgr.vault.active, lost: mgr.vault.lost });
+  const state = () => ({ downloads: mgr.snapshot(), providers: Object.values(providers.state), settings: mgr.publicSettings(), inbox: inbox.length, pairing, quotaUntil: mgr.quotaUntil, grabbing: grabbing?.progress ?? null, version: VERSION, update: updater.state, remote: remote.state, windows: process.platform === 'win32', sealed: mgr.vault.active, lost: mgr.vault.lost });
   let last = '';
   const push = () => {
     if (!clients.size) return;
@@ -53,7 +55,8 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
     for (const c of clients) c.write(`data: ${s}\n\n`);
   };
   const t1 = setInterval(push, 500);
-  const t2 = setInterval(() => { if (clients.size) providers.refresh(); }, 3000);
+  const t2 = setInterval(() => { if (clients.size || remote.phones) providers.refresh(); }, 3000);
+  remote.start();
 
   const lookForUpdate = () => { if (mgr.settings.checkUpdates) updater.check().catch(() => {}); }; // sin conexión se reintenta más tarde
   const t3 = autoCheck && setTimeout(lookForUpdate, 15000), t4 = autoCheck && setInterval(lookForUpdate, 6 * 3600e3);
@@ -61,6 +64,7 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
   async function close() {
     clearInterval(t1); clearInterval(t2); clearTimeout(t3); clearInterval(t4);
     updater.close();
+    remote.stop();
     grabbing?.ac.abort();
     await mgr.close();
     for (const c of clients) c.end();
@@ -172,6 +176,7 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
     if (root === 'providers') return providers.act(id, action, b.arg);
     if (root === 'update' && id === 'install') { updater.install(); return; }
     if (root === 'update') return { version: (await updater.check())?.version ?? null };
+    if (root === 'remote') { if (id) remote.set(id); return { link: remote.link }; }
     if (root === 'quit') return;
     throw new Error('Operación desconocida');
   }
@@ -220,7 +225,7 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
     } finally { grabbing = null; }
   }
 
-  return { server, port, token, mgr, providers, close };
+  return { server, port, token, mgr, providers, remote, close };
 }
 
 const item = url => { const name = nameFromUrl(url); return { url, name, category: isHls(url) ? 'Video' : categoryOf(name) }; };

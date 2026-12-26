@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,viewport-fit=cover">
+<title>Mando de Raudal</title>
+<meta name="robots" content="noindex"><meta name="enlace" content="wss://enlace-raudal.wicer.app">
+<meta name="theme-color" content="#14213d"><meta name="apple-mobile-web-app-title" content="Raudal">
+<link rel="icon" href="/icon.svg"><link rel="apple-touch-icon" href="/mando/icono.png"><link rel="manifest" href="/mando/manifest.webmanifest">
+<link rel="stylesheet" href="/mando/mando.css"><script type="module" src="/mando/mando.js"></script>
+</head>
+<body>
+<header><img src="/icon.svg" alt="" width="28" height="28"><h1>Raudal</h1><p id="estado" role="status"></p></header>
+<main id="vincular" hidden>
+  <h2>Vincula este móvil con tu PC</h2>
+  <ol><li>Abre Raudal en el PC y entra en «Mando a distancia».</li><li>Pulsa «Activar» y escanea el código con la cámara del móvil.</li></ol>
+  <form id="pegar"><label for="enlace">O pega aquí el enlace que muestra el PC</label><input id="enlace" autocomplete="off" autocapitalize="off" spellcheck="false" required><p id="mal" class="mal" role="alert"></p><button class="fuerte">Vincular</button></form>
+</main>
+<main id="mando" hidden>
+  <p id="aviso" class="aviso" hidden></p>
+  <div class="todo"><button id="pausar">Pausar todo</button><button id="reanudar">Reanudar todo</button></div>
+  <ul id="lista"></ul>
+  <p id="vacia" class="suave"></p>
+  <button id="desvincular" class="enlace">Desvincular este móvil</button>
+</main>
+<footer hidden><button id="anadir" class="fuerte">Añadir enlaces</button></footer>
+<dialog id="dlg" aria-labelledby="dlgt"><form method="dialog" id="nuevo"><h2 id="dlgt">Añadir enlaces</h2><label for="texto">Uno por línea. Los descarga tu PC.</label><textarea id="texto" rows="5" autocapitalize="off" spellcheck="false" required></textarea><p id="fallo" class="mal" role="alert"></p><div class="todo"><button type="button" id="cancelar">Cancelar</button><button class="fuerte">Descargar</button></div></form></dialog>
+<div id="nota" role="status"></div>
+</body>
+</html>
