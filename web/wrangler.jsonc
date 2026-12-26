@@ -1,0 +1,7 @@
+{
+  // Web de presentación de Raudal: solo archivos estáticos, sin servidor ni datos de nadie.
+  "name": "raudal",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public", "not_found_handling": "404-page" },
+  "routes": [{ "pattern": "raudal.wicer.app", "custom_domain": true }]
+}

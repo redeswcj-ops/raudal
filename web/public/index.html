@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Raudal, gestor de descargas para Windows y Android</title>
+<meta name="description" content="Raudal reúne en una ventana las descargas del navegador, JDownloader, qBittorrent y aria2, y descarga por su cuenta con varias conexiones.">
+<meta property="og:title" content="Raudal, gestor de descargas para Windows y Android"><meta property="og:url" content="https://raudal.wicer.app/">
+<meta property="og:description" content="Todas tus descargas, en un solo cauce."><meta property="og:image" content="https://raudal.wicer.app/app.png">
+<link rel="canonical" href="https://raudal.wicer.app/"><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/estilo.css">
+</head>
+<body>
+<header class="cauce">
+  <div class="marca"><img src="/icon.svg" alt="" width="34" height="34">Raudal</div>
+  <h1>Todas tus descargas, en un solo cauce</h1>
+  <p class="lema">Raudal descarga lo que captura en el navegador y te deja controlar JDownloader, qBittorrent y aria2 desde la misma ventana.</p>
+  <p><a class="boton" href="https://github.com/redeswcj-ops/raudal/releases/latest/download/Instalar-Raudal.exe">Descargar para Windows</a> <a class="boton" href="https://github.com/redeswcj-ops/raudal/releases/latest/download/Raudal.apk">Descargar para Android</a></p>
+  <p class="nota">Versión 0.3 para Windows 10 y 11 de 64 bits, y para Android 10 o posterior.</p>
+  <div class="rio">
+    <ul><li>Navegador</li><li>JDownloader</li><li>qBittorrent</li><li>aria2</li></ul>
+    <svg viewBox="0 0 800 150" preserveAspectRatio="none" aria-hidden="true"><g fill="none" stroke-width="12" stroke-linecap="round">
+      <path d="M100 8C100 110 376 60 376 156" stroke="#ff7a59"/><path d="M300 8C300 90 392 80 392 156" stroke="#fff"/>
+      <path d="M500 8C500 90 408 80 408 156" stroke="#8fb4ff"/><path d="M700 8C700 110 424 60 424 156" stroke="#ffc145"/></g></svg>
+  </div>
+  <img class="app" src="/app.png" width="1100" height="620" alt="Ventana de Raudal con varias descargas de ejemplo en curso, cada una dividida en partes">
+</header>
+<main>
+  <section>
+    <h2>Las conexiones lentas no frenan el final</h2>
+    <p>Raudal divide cada archivo en partes, hasta 32 a la vez, y mide la velocidad de cada conexión. Cuando una queda libre, ayuda a la parte que iba a terminar la última.</p>
+    <p>Si se corta la red o apagas el equipo, continúa donde estaba después de comprobar que el archivo del servidor no ha cambiado.</p>
+  </section>
+  <section>
+    <h2>Qué puedes hacer</h2>
+    <dl>
+      <div><dt>Capturar desde el navegador</dt><dd>La extensión para Chrome, Edge y Brave le pasa las descargas. Si Raudal está cerrado, descarga el navegador.</dd></div>
+      <div><dt>Programar</dt><dd>Varias colas con horario, límite de velocidad, cuota por hora y apagado al terminar.</dd></div>
+      <div><dt>Sacar enlaces de una página</dt><dd>También recorre un sitio por niveles y te deja elegir cuáles quieres.</dd></div>
+      <div><dt>Recuperar enlaces caducados</dt><dd>Pega el enlace nuevo y sigue sin empezar de cero.</dd></div>
+      <div><dt>Comprobar los archivos</dt><dd>Verifica sumas MD5 y SHA, y puede pasar el antivirus al terminar.</dd></div>
+      <div><dt>Guardar vídeo HLS sin DRM</dt><dd>Necesita tener ffmpeg instalado.</dd></div>
+    </dl>
+  </section>
+  <section>
+    <h2>En el teléfono</h2>
+    <p>La app de Android descarga en el propio teléfono, con varias conexiones, pausa y reanudación. Comparte un enlace desde el navegador y el archivo queda en Descargas/Raudal.</p>
+    <p>Las funciones de la lista anterior y el control de otros gestores son solo de la versión para Windows.</p>
+  </section>
+  <section>
+    <h2>Tus descargas se quedan en tu equipo</h2>
+    <p>Raudal no tiene cuentas, anuncios ni estadísticas de uso. Funciona en tu ordenador o en tu teléfono y solo se conecta a los sitios de los que descargas y a los gestores que tú actives.</p>
+  </section>
+  <section>
+    <h2>Antes de instalarlo</h2>
+    <ul class="avisos">
+      <li>El instalador no tiene firma digital, así que Windows puede mostrar un aviso al abrirlo. Antes de seguir, compara su suma SHA-256 con <a href="https://github.com/redeswcj-ops/raudal/releases/latest/download/Instalar-Raudal.exe.sha256">la publicada</a>. Si coincide, pulsa «Más información» y «Ejecutar de todas formas»; si no, no lo abras. En el README está el comando.</li>
+      <li>La app de Android no está en Google Play: el teléfono te pedirá permiso para instalarla. Aún no está probada en teléfonos reales, solo en un emulador con Android 14.</li>
+      <li>La extensión aún no está en las tiendas: se carga a mano con el modo de desarrollador. En Firefox no está probada.</li>
+      <li>Las contraseñas que guardes en Raudal se almacenan sin cifrar en tu equipo. El cifrado está previsto para la 0.4.</li>
+    </ul>
+    <p><a href="https://github.com/redeswcj-ops/raudal#readme">Instrucciones y código en GitHub</a></p>
+  </section>
+</main>
+<footer><a href="https://wicer.app/">Más aplicaciones de wicer.app</a></footer>
+</body>
+</html>

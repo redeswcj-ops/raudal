@@ -1,6 +1,6 @@
 # Raudal
 
-Gestor de descargas para Windows que descarga por su cuenta, con reparto dinámico entre conexiones, y reúne en una sola ventana lo que hacen **JDownloader 2**, **qBittorrent** y **aria2/Motrix**. Captura además las descargas de Chrome, Edge y Brave, y tiene una extensión preparada para Firefox, aún sin probar en él. Interfaz en español e inglés. También hay una app para [Android](#android).
+Gestor de descargas para Windows que descarga por su cuenta, con reparto dinámico entre conexiones, y reúne en una sola ventana lo que hacen **JDownloader 2**, **qBittorrent** y **aria2/Motrix**. Captura además las descargas de Chrome, Edge y Brave, y tiene una extensión preparada para Firefox, aún sin probar en él. Interfaz en español e inglés. También hay una app para [Android](#android). Web: [raudal.wicer.app](https://raudal.wicer.app).
 
 La comparación con Internet Download Manager, con lo que iguala, lo que añade y lo que todavía le falta, está en [docs/ANALISIS-IDM.md](docs/ANALISIS-IDM.md). Lo que viene después, en [docs/PROGRAMA.md](docs/PROGRAMA.md).
 
@@ -12,7 +12,7 @@ Descarga [Instalar-Raudal.exe](https://github.com/redeswcj-ops/raudal/releases/l
 
 - Para **actualizar**, abre el instalador de la versión nueva: conserva los ajustes, la lista y las descargas a medias.
 - Para **desinstalar**, usa Ajustes de Windows, «Aplicaciones instaladas». Los archivos descargados no se tocan.
-- El instalador no tiene firma digital, así que Windows puede mostrar un aviso al abrirlo en otro equipo.
+- El instalador no tiene firma digital, así que Windows puede mostrar un aviso al abrirlo en otro equipo. Antes de seguir, comprueba que `Get-FileHash Instalar-Raudal.exe` en PowerShell da la misma suma que [el archivo publicado](https://github.com/redeswcj-ops/raudal/releases/latest/download/Instalar-Raudal.exe.sha256). Si coincide, pulsa «Más información» y «Ejecutar de todas formas». Si no coincide, no lo abras.
 - También funciona sin ventana: `/silencioso`, con `/escritorio`, `/inicio`, `/abrir` y `/carpeta=RUTA` opcionales.
 
 ### Desde el código

@@ -59,6 +59,6 @@ El objetivo es llegar a una versión 1.0 que pueda sustituir a IDM en el uso dia
 - Dos semanas de uso diario, corrigiendo lo que aparezca.
 - Revisar accesibilidad, textos y consumo de memoria con miles de descargas.
 - Probar aria2/Motrix reales, un virus de prueba con Defender y, si hay un dominio disponible, Kerberos.
-- Valorar la firma digital del instalador, que es de pago. Sin ella, Windows muestra un aviso al abrirlo en otros equipos.
+- Valorar la firma digital del instalador: SignPath Foundation es gratis para código abierto, aunque pide cierta reputación; Microsoft y Certum son de pago. Sin ella, Windows muestra un aviso al abrirlo en otros equipos.
 
 **Sale cuando:** pasan dos semanas sin ningún fallo grave.

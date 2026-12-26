@@ -1,0 +1,21 @@
+:root{color-scheme:light dark;--fondo:light-dark(#fff,#0d1526);--texto:light-dark(#14213d,#e6eaf3);--suave:light-dark(#4d5873,#a9b4ca);--linea:light-dark(#d9dfea,#2b3853);--enlace:light-dark(#2a4fa8,#ffc145)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fondo);color:var(--texto);font:17px/1.6 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+h1,h2,.marca{font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;line-height:1.12;text-wrap:balance}
+a{color:var(--enlace)}:focus-visible{outline:3px solid #ffc145;outline-offset:3px}
+.cauce{background:linear-gradient(#14213d calc(100% - 170px),var(--fondo) 0);color:#fff;padding:26px 20px 0;text-align:center}
+.marca{display:flex;gap:10px;align-items:center;justify-content:center;font-size:21px;font-weight:700}.marca img{border-radius:50%;box-shadow:0 0 0 2px #ffffff40}
+h1{font-size:clamp(36px,6.4vw,68px);letter-spacing:-.025em;max-width:20ch;margin:54px auto 18px}
+.lema{font-size:19px;max-width:62ch;margin:0 auto 28px;text-wrap:balance;color:#d5dcec}
+.boton{display:inline-block;background:#ffc145;color:#14213d;font-weight:700;font-size:18px;text-decoration:none;padding:13px 26px;border-radius:9px}.boton:hover{background:#ffd073}.boton+.boton{margin-left:10px}
+.cauce p{margin-inline:auto}.nota{font-size:15px;color:#b6c1d8;margin-block:0}
+.rio{max-width:900px;margin:52px auto 0}.rio ul{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);margin:0 0 10px;padding:0;font-weight:600}
+.rio svg{display:block;width:100%;height:150px}
+.app{display:block;width:100%;max-width:1100px;height:auto;margin:0 auto;border-radius:12px;box-shadow:0 0 0 1px #0002,0 24px 60px #14213d55}
+main{max-width:860px;margin:0 auto;padding:36px 20px 20px}section{padding:44px 0 0}
+h2{font-size:clamp(26px,3.4vw,34px);letter-spacing:-.015em;margin:0 0 14px}p{max-width:66ch}section p{margin:0 0 14px}
+dl{margin:22px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:0 44px}dl div{border-top:1px solid var(--linea);padding:16px 0 20px}dt{font-weight:700}dd{margin:3px 0 0;color:var(--suave)}
+.avisos{padding-left:20px;max-width:66ch}.avisos li{margin-bottom:10px}
+footer{max-width:860px;margin:40px auto 0;padding:22px 20px 40px;border-top:1px solid var(--linea)}
+.nada{text-align:center;padding-top:20vh}.nada h1{margin-top:0}
+@media(max-width:640px){.boton+.boton{margin:12px 0 0}dl{grid-template-columns:1fr}h1{margin-top:38px}.rio ul{font-size:13px}.rio svg{height:90px}.cauce{padding-inline:14px;background:linear-gradient(#14213d calc(100% - 60px),var(--fondo) 0)}}
