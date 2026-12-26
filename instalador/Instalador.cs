@@ -44,7 +44,7 @@ static class Programa
                 if (!silencio) { Application.Run(new Ventana(carpeta)); return 0; }
                 Instalar(carpeta, args.Contains("/escritorio") || File.Exists(Acceso(Environment.SpecialFolder.DesktopDirectory)),
                     args.Contains("/inicio") || File.Exists(Acceso(Environment.SpecialFolder.Startup)));
-                if (args.Contains("/abrir")) Abrir(carpeta, "");
+                if (args.Contains("/abrir")) Abrir(carpeta, ""); else if (args.Contains("/segundo-plano")) Abrir(carpeta, "--segundo-plano");
                 return 0;
             }
             if (args.Contains("/desinstalar")) return Desinstalar(carpeta, silencio, args.Contains("/borrar-datos"));
@@ -256,7 +256,10 @@ static class Programa
         Registry.CurrentUser.DeleteSubKeyTree(Clave, false);
         if (borrarDatos && Directory.Exists(Datos))
         {
-            foreach (var f in new[] { "token", "settings.json", "usage.json", "downloads.json", "servicio.log" }) File.Delete(Path.Combine(Datos, f));
+            foreach (var f in new[] { "token", "settings.json", "usage.json", "downloads.json", "servicio.log", "clave.dpapi", "clave.dpapi.anterior", "settings.json.corrupto", "downloads.json.corrupto", "usage.json.corrupto", "settings.json.ilegible", "downloads.json.ilegible" }) File.Delete(Path.Combine(Datos, f));
+            // Instalador que la aplicación bajó para actualizarse.
+            var bajado = Path.Combine(Datos, "actualizacion");
+            if (Directory.Exists(bajado)) Directory.Delete(bajado, true);
             if (!Directory.EnumerateFileSystemEntries(Datos).Any()) Directory.Delete(Datos);
         }
         if (!silencio) MessageBox.Show("La aplicación se ha desinstalado." + (borrarDatos ? "" : "\n\nTus ajustes siguen en:\n" + Datos), Nombre, MessageBoxButtons.OK, MessageBoxIcon.Information);

@@ -34,6 +34,10 @@
     <string name="conexiones">Connections per download</string>
     <string name="simultaneas">Downloads at the same time</string>
     <string name="solo_wifi">Do not use mobile data</string>
+    <string name="avisar_novedad">Tell me when there is a new version</string>
+    <string name="novedad">New version available: Raudal %1$s. Tap to download</string>
+    <string name="version">Raudal %1$s</string>
+    <string name="sin_navegador">No browser was found to download it.</string>
     <string name="canal_curso">Downloads in progress</string>
     <string name="canal_fin">Finished downloads</string>
     <plurals name="en_curso">

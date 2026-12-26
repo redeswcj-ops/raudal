@@ -38,7 +38,7 @@ public final class Pantalla extends Activity {
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Lista filas = new Lista();
     private Gestor g;
-    private String visto;
+    private String visto, version;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -47,18 +47,37 @@ public final class Pantalla extends Activity {
         ((ListView) findViewById(R.id.lista)).setAdapter(filas);
         findViewById(R.id.anadir).setOnClickListener(v -> pedir(copiado()));
         findViewById(R.id.ajustes).setOnClickListener(v -> ajustes());
+        try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (PackageManager.NameNotFoundException x) { version = ""; }
+        findViewById(R.id.novedad).setOnClickListener(v -> bajarNovedad());
         if (b == null) recibir(getIntent());
     }
 
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); recibir(i); }
-    @Override protected void onResume() { super.onResume(); g.retomar(); h.post(refresco); }
+    @Override protected void onResume() { super.onResume(); g.retomar(); g.buscarNovedad(); h.post(refresco); }
     @Override protected void onPause() { h.removeCallbacks(refresco); super.onPause(); }
 
     private final Runnable refresco = new Runnable() {
         @Override public void run() { refrescar(); h.postDelayed(this, 1000); }
     };
 
+    private void mostrarNovedad() {
+        Button b = findViewById(R.id.novedad);
+        String v = g.novedad();
+        boolean hay = Novedad.mayor(v, version);
+        if (hay) {
+            String t = getString(R.string.novedad, v);
+            if (!t.contentEquals(b.getText())) b.setText(t);
+        }
+        b.setVisibility(hay ? View.VISIBLE : View.GONE);
+    }
+
+    /** La baja el navegador, que después ofrece instalarla: así la app no necesita permiso para instalar otras. */
+    private void bajarNovedad() {
+        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Novedad.APK))); } catch (ActivityNotFoundException x) { avisar(R.string.sin_navegador); }
+    }
+
     private void refrescar() {
+        mostrarNovedad();
         List<Gestor.Descarga> datos = g.lista();
         StringBuilder s = new StringBuilder();
         for (Gestor.Descarga d : datos) s.append(d.id).append(d.fase).append(d.estado.nombre).append(detalle(d)).append('\n');
@@ -129,23 +148,34 @@ public final class Pantalla extends Activity {
         return n;
     }
 
+    private CheckBox casilla(LinearLayout l, int texto, boolean valor) {
+        CheckBox c = new CheckBox(this);
+        c.setText(texto);
+        c.setTextSize(16);
+        c.setMinHeight(dp(48));
+        c.setChecked(valor);
+        l.addView(c);
+        return c;
+    }
+
     private void ajustes() {
         LinearLayout l = caja();
         NumberPicker conexiones = numero(l, R.string.conexiones, 16, g.conexiones());
         NumberPicker simultaneas = numero(l, R.string.simultaneas, 5, g.simultaneas());
-        CheckBox wifi = new CheckBox(this);
-        wifi.setText(R.string.solo_wifi);
-        wifi.setTextSize(16);
-        wifi.setMinHeight(dp(48));
-        wifi.setChecked(g.soloWifi());
-        l.addView(wifi);
+        CheckBox wifi = casilla(l, R.string.solo_wifi, g.soloWifi()), novedades = casilla(l, R.string.avisar_novedad, g.avisaNovedades());
+        TextView esta = new TextView(this);
+        esta.setText(getString(R.string.version, version));
+        esta.setTextColor(getColor(R.color.suave));
+        l.addView(esta);
         android.widget.ScrollView s = new android.widget.ScrollView(this);
         s.addView(l);
         new AlertDialog.Builder(this).setTitle(R.string.ajustes).setView(s).setNegativeButton(R.string.cancelar, null)
             .setPositiveButton(R.string.guardar, (d, w) -> {
                 conexiones.clearFocus();
                 simultaneas.clearFocus();
-                g.ajustar(conexiones.getValue(), simultaneas.getValue(), wifi.isChecked());
+                g.ajustar(conexiones.getValue(), simultaneas.getValue(), wifi.isChecked(), novedades.isChecked());
+                g.buscarNovedad();
+                refrescar();
             }).show();
     }
 

@@ -6,7 +6,7 @@ El objetivo es llegar a una versión 1.0 que pueda sustituir a IDM en el uso dia
 |---|---|---|---|
 | 1. Instalable | 0.3 | Un `.exe` que instala, actualiza y desinstala | Hecha |
 | Android | 0.3 | App que descarga en el propio teléfono | Hecha |
-| 2. Seguridad y actualizaciones | 0.4 | Contraseñas cifradas y aviso de versión nueva | Pendiente |
+| 2. Seguridad y actualizaciones | 0.4 | Contraseñas cifradas y aviso de versión nueva | Hecha |
 | 3. Fiabilidad en Internet | 0.5 | Resultados con sitios reales, no solo simulados | Pendiente |
 | 4. Navegadores | 0.6 | Extensión instalable sin modo de desarrollador | Pendiente |
 | 5. Vídeo | 0.7 | Más formatos y sin instalar ffmpeg aparte | Pendiente |
@@ -24,7 +24,7 @@ El objetivo es llegar a una versión 1.0 que pueda sustituir a IDM en el uso dia
 
 - Cifrar con la protección de datos de Windows (DPAPI) las contraseñas de sitios y gestores, y convertir las que ya estén guardadas.
 - Avisar de una versión nueva e instalarla con un clic, comprobando su suma SHA-256.
-- Publicar cada versión en GitHub con su instalador, generado por GitHub y no en un equipo personal.
+- Publicar cada versión en GitHub con su instalador, generado por GitHub y no en un equipo personal. Al subir una etiqueta `vX.Y.Z` se crea un borrador con el instalador y el APK de la versión anterior. Antes de publicarlo hay que cambiar ese APK por el nuevo, que se firma fuera de GitHub.
 
 **Sale cuando:** no queda ninguna contraseña legible en la carpeta de datos y una versión se actualiza a la siguiente por sí sola.
 

@@ -62,6 +62,7 @@ final class Gestor {
 
     private final Context ctx;
     private final SharedPreferences ajustes;
+    private volatile boolean buscando;
     private final AtomicFile archivo;
     private final ConnectivityManager redes;
     private final ScheduledExecutorService orden = Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "orden"));
@@ -88,8 +89,25 @@ final class Gestor {
     int conexiones() { return ajustes.getInt("conexiones", 8); }
     int simultaneas() { return ajustes.getInt("simultaneas", 3); }
     boolean soloWifi() { return ajustes.getBoolean("soloWifi", false); }
-    void ajustar(int conexiones, int simultaneas, boolean soloWifi) {
-        ajustes.edit().putInt("conexiones", conexiones).putInt("simultaneas", simultaneas).putBoolean("soloWifi", soloWifi).apply();
+    boolean avisaNovedades() { return ajustes.getBoolean("novedades", true); }
+    String novedad() { return avisaNovedades() ? ajustes.getString("ultima", null) : null; }
+
+    /** Mira si hay una versión nueva, como mucho cada 6 horas. Sin conexión lo intenta la próxima vez que se abra la app. */
+    void buscarNovedad() {
+        long ahora = System.currentTimeMillis();
+        if (!avisaNovedades() || buscando || Math.abs(ahora - ajustes.getLong("buscada", 0)) < 6 * 3600_000L) return;
+        buscando = true;
+        new Thread(() -> {
+            try {
+                String v = Novedad.ultima(Novedad.SITIO);
+                if (v != null) ajustes.edit().putString("ultima", v).putLong("buscada", ahora).apply();
+            } catch (java.io.IOException x) { // se intenta más tarde
+            } finally { buscando = false; }
+        }, "novedad").start();
+    }
+
+    void ajustar(int conexiones, int simultaneas, boolean soloWifi, boolean novedades) {
+        ajustes.edit().putInt("conexiones", conexiones).putInt("simultaneas", simultaneas).putBoolean("soloWifi", soloWifi).putBoolean("novedades", novedades).apply();
         orden.execute(this::planificar);
     }
 

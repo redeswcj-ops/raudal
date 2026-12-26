@@ -124,7 +124,21 @@ function render() {
   $('pair').dataset.origin = S.pairing ?? '';
   $('quota').hidden = !S.quotaUntil || source !== 'own';
   if (S.quotaUntil) $('quota').textContent = t('Cuota de {0} agotada. Las descargas siguen el {1}.', size(S.settings.quota.mb * 1048576), new Date(S.quotaUntil).toLocaleString(lang()));
+  $('lost').hidden = !S.lost;
+  updateBanner(S.update);
   if (S.grabbing && $('dlg').open && $('crawl')) $('crawl').textContent = t('{0} páginas revisadas, {1} enlaces', S.grabbing.pages, S.grabbing.links ?? 0);
+}
+
+function updateBanner(u) {
+  const box = $('update'), sig = JSON.stringify([u, lang()]);
+  box.hidden = !u;
+  if (!u || box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  const text = u.status === 'downloading' ? t('Bajando Raudal {0}: {1} %', u.version, u.percent)
+    : u.status === 'installing' ? t('Instalando Raudal {0}. La ventana se recarga al terminar y las descargas siguen donde estaban.', u.version)
+    : u.error ? t('No se pudo actualizar: {0}', t(u.error)) : t('Hay una versión nueva: Raudal {0}.', u.version);
+  box.replaceChildren(text, u.status ? '' : h('span', { className: 'acts' }, h('a', { href: u.page, target: '_blank', rel: 'noreferrer', textContent: t('Ver los cambios') }),
+    u.installable ? h('button', { textContent: t(u.error ? 'Reintentar' : 'Actualizar'), onclick: act('update/install') }) : null));
 }
 
 // Diálogos
@@ -206,11 +220,13 @@ function settings() {
       field('Reintentos', 'retries', { type: 'number', min: 0, max: 100, value: s.retries }), field('Proxy', 'proxy', { value: s.proxy, placeholder: 'http://servidor:puerto' })),
     select('Idioma', 'language', [['', 'El del sistema'], ...LANGS], s.language),
     check('Analizar cada archivo con Microsoft Defender al terminar', 'av', s.antivirus === 'defender'),
+    check('Avisar cuando haya una versión nueva', 'updates', s.checkUpdates),
+    h('p', {}, h('button', { type: 'button', textContent: t('Buscar ahora'), onclick: run(async () => { const { version } = await post('update/check'); toast(version ? t('Hay una versión nueva: Raudal {0}.', version) : t('Ya tienes la última versión.')); }) }), ` Raudal ${S.version}`),
     h('h3', { textContent: t('Cuota de descarga') }),
     h('div', { className: 'two' }, field('Máximo (MB)', 'quotaMb', { type: 'number', min: 0, value: s.quota.mb }, '0 = sin límite'), field('Cada (horas)', 'quotaHours', { type: 'number', min: 1, max: 720, value: s.quota.hours })),
     h('h3', { textContent: t('Colas con horario') }), queues.box,
     h('button', { type: 'button', textContent: t('Añadir cola'), onclick: () => queues.add({ name: '', enabled: true, start: '01:00', stop: '07:00', days: [0, 1, 2, 3, 4, 5, 6], maxActive: 0, syncHours: 0 }) }),
-    h('h3', { textContent: t('Sitios con contraseña') }), h('p', { className: 'hint', textContent: t('Las contraseñas se guardan sin cifrar en este equipo y solo se envían al servidor indicado.') }), logins.box,
+    h('h3', { textContent: t('Sitios con contraseña') }), h('p', { className: 'hint', textContent: S.sealed ? t('Las contraseñas se guardan cifradas con tu cuenta de Windows y solo se envían al servidor indicado.') : t('Las contraseñas se guardan sin cifrar en este equipo y solo se envían al servidor indicado.') }), logins.box,
     h('button', { type: 'button', textContent: t('Añadir sitio'), onclick: () => logins.add({ host: '', type: 'basic', user: '' }) }),
     check('Apagar el equipo al terminar todas las descargas (solo la próxima vez)', 'off', s.shutdownWhenDone),
     ...prov('jdownloader', 'JDownloader 2', [], 'En JDownloader: Ajustes, Ajustes avanzados, busca «RemoteAPI» y activa «Deprecated Api». Reinicia JDownloader.'),
@@ -219,7 +235,7 @@ function settings() {
     h('p', {}, h('button', { type: 'button', textContent: t('Cerrar la aplicación y detener las descargas'), onclick: act('quit') })),
   ], 'Guardar', f => post('settings', {
     dir: f.dir.value, useCategories: f.cats.checked, connections: f.connections.value, maxActive: f.maxActive.value, retries: f.retries.value, proxy: f.proxy.value, shutdownWhenDone: f.off.checked,
-    language: f.language.value, antivirus: f.av.checked ? 'defender' : '', quota: { mb: f.quotaMb.value, hours: f.quotaHours.value }, queues: queues.read(), logins: logins.read(),
+    checkUpdates: f.updates.checked, language: f.language.value, antivirus: f.av.checked ? 'defender' : '', quota: { mb: f.quotaMb.value, hours: f.quotaHours.value }, queues: queues.read(), logins: logins.read(),
     providers: Object.fromEntries(Object.keys(pr).map(id => [id, { enabled: f[id + '_on'].checked, url: f[id + '_url'].value, user: f[id + '_user']?.value, password: f[id + '_pw']?.value }])),
   }));
 }
@@ -285,5 +301,5 @@ addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); const s = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text'); if (LINK.test(s)) add(s); });
 
 const es = new EventSource('/api/events');
-es.onmessage = e => { S = JSON.parse(e.data); if (setLang(S.settings.language)) { for (const r of rows.values()) r.sig = null; } $('offline').hidden = true; render(); };
+es.onmessage = e => { const v = S.version; S = JSON.parse(e.data); if (v && v !== S.version) return location.reload(); if (setLang(S.settings.language)) { for (const r of rows.values()) r.sig = null; } $('offline').hidden = true; render(); };
 es.onerror = () => { $('offline').hidden = false; };

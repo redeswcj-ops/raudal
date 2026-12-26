@@ -384,7 +384,7 @@ final class Motor {
             c.setReadTimeout(20000);
             c.setUseCaches(false);
             c.setRequestProperty("Accept-Encoding", "identity");
-            c.setRequestProperty("User-Agent", "Raudal/0.3 (Android)");
+            c.setRequestProperty("User-Agent", "Raudal (Android)");
             if (rango != null) c.setRequestProperty("Range", rango);
             if (validador != null && !validador.isEmpty()) c.setRequestProperty("If-Range", validador);
             abiertas.add(c);

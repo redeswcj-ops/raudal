@@ -8,6 +8,7 @@ import { Limiter } from './limiter.js';
 import { isHls } from './hls.js';
 import { probe, via } from './net.js';
 import { isHttp, isLink, parseChecksum, readJson, safeName, writeJson } from './util.js';
+import { redact, Vault } from './vault.js';
 
 export const DEFAULTS = {
   dir: path.join(os.homedir(), 'Downloads'),
@@ -22,6 +23,7 @@ export const DEFAULTS = {
   quota: { mb: 0, hours: 1 },
   logins: [], // { host, type: 'basic' | 'ntlm' | 'windows', user, password }
   antivirus: '',
+  checkUpdates: true,
   trusted: [], // orígenes de la extensión de Firefox que el usuario ha permitido
   language: '',
   shutdownWhenDone: false,
@@ -39,10 +41,11 @@ export class Manager {
   items = new Map();
   awaiting = null; // id de la descarga que espera un enlace renovado desde el navegador
   #worked = false;
-  constructor(dataDir) {
+  constructor(dataDir, vault = new Vault(dataDir)) {
     this.dataDir = dataDir;
+    this.vault = vault;
     fs.mkdirSync(dataDir, { recursive: true });
-    const saved = readJson(path.join(dataDir, 'settings.json'), {});
+    const saved = readJson(path.join(dataDir, 'settings.json'), {}, vault);
     this.settings = { ...structuredClone(DEFAULTS), ...saved, quota: { ...DEFAULTS.quota, ...saved.quota }, providers: structuredClone(DEFAULTS.providers) };
     if (saved.schedule) { // v0.1 tenía un único horario
       if (!saved.queues) Object.assign(this.settings.queues[0], saved.schedule);
@@ -52,13 +55,28 @@ export class Manager {
     for (const k in this.settings.providers) Object.assign(this.settings.providers[k], saved.providers?.[k]);
     this.limiter = new Limiter(this.settings.limit);
     this.ctx = { settings: this.settings, limiter: this.limiter, count: n => this.#count(n), taken: p => [...this.items.values()].some(x => x.d.path === p && x.d.state !== 'done') };
-    for (const d of readJson(path.join(dataDir, 'downloads.json'), [])) {
+    const list = readJson(path.join(dataDir, 'downloads.json'), [], vault);
+    for (const d of list) {
       if (LIVE.includes(d.state)) d.state = 'queued';
       this.items.set(d.id, new Download(d, this.ctx));
     }
+    this.#protect();
     this.timer = setInterval(() => this.tick(), 1000);
     this.saver = setInterval(() => this.checkpoint(), 5000);
   }
+
+  /** Cifra lo que dejó en claro una versión anterior y aparta lo que no se pudo descifrar. */
+  #protect() {
+    const { vault, dataDir } = this, file = n => path.join(dataDir, n);
+    if (vault.lost) for (const n of ['settings.json', 'downloads.json']) try { fs.copyFileSync(file(n), file(n + '.ilegible')); } catch {}
+    if (!vault.legacy) return;
+    this.#writeSettings();
+    this.save();
+    if (vault.active) for (const n of ['settings.json.corrupto', 'downloads.json.corrupto']) {
+      try { fs.writeFileSync(file(n), redact(fs.readFileSync(file(n), 'utf8'))); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    }
+  }
+  #writeSettings() { writeJson(path.join(this.dataDir, 'settings.json'), this.settings, this.vault); }
 
   add(o) {
     if (!isLink(o.url)) throw new Error('Solo se admiten enlaces HTTP, HTTPS y FTP');
@@ -147,7 +165,7 @@ export class Manager {
     if (o.maxActive != null) s.maxActive = clamp(o.maxActive, 1, 20);
     if (o.retries != null) s.retries = clamp(o.retries, 0, 100);
     if (o.limit != null) { s.limit = clamp(o.limit, 0, 1e12); this.limiter.set(s.limit); }
-    for (const k of ['useCategories', 'shutdownWhenDone']) if (o[k] != null) s[k] = !!o[k];
+    for (const k of ['useCategories', 'shutdownWhenDone', 'checkUpdates']) if (o[k] != null) s[k] = !!o[k];
     if (o.ffmpeg != null) s.ffmpeg = String(o.ffmpeg);
     if (o.antivirus != null) s.antivirus = o.antivirus === 'defender' ? 'defender' : '';
     if (o.language != null) s.language = /^[a-z]{2}$/.test(o.language) ? o.language : '';
@@ -182,7 +200,8 @@ export class Manager {
       if (v.user != null) p.user = String(v.user);
       if (v.password) p.password = String(v.password); // vacío = conservar la guardada
     }
-    writeJson(path.join(this.dataDir, 'settings.json'), s);
+    this.#writeSettings();
+    if (o.logins || o.providers) this.vault.lost = false; // el usuario ya las ha revisado
     this.tick();
   }
 
@@ -271,7 +290,7 @@ export class Manager {
     writeJson(path.join(this.dataDir, 'usage.json'), this.usage);
     writeJson(path.join(this.dataDir, 'downloads.json'), [...this.items.values()].map(({ d }) => ({
       ...d, segments: marks?.get(d.id) ?? d.segments?.map(s => ({ start: s.start, pos: s.pos, end: s.end })),
-    })));
+    })), this.vault);
   }
 
   async close() {

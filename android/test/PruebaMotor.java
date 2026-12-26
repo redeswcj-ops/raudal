@@ -22,6 +22,7 @@ public final class PruebaMotor {
     static volatile String etag = "\"a\"";
     static volatile int limite = 99, freno = 0, cortes = 0;
     static volatile boolean rangos = true, tamano = true;
+    static volatile String destino = "";
     static String base;
     static int fallos;
 
@@ -49,6 +50,7 @@ public final class PruebaMotor {
         s.createContext("/r", x -> { x.getResponseHeaders().set("Location", "/f/final.bin"); x.sendResponseHeaders(302, -1); x.close(); });
         s.createContext("/no", x -> { x.sendResponseHeaders(404, -1); x.close(); });
         s.createContext("/vacio", x -> { x.sendResponseHeaders(416, -1); x.close(); });
+        s.createContext("/web/releases/latest", x -> { x.getResponseHeaders().set("Location", destino); x.sendResponseHeaders(302, -1); x.close(); });
         s.createContext("/f", x -> {
             int n = peticiones.incrementAndGet();
             int j = juntas.incrementAndGet();
@@ -114,6 +116,15 @@ public final class PruebaMotor {
         caso("sigue redirecciones", () -> { File f = nuevo(); Motor.Estado e = new Motor.Estado(base + "/r"); cierto(motor(e, 4, f).bajar(), "no terminó"); completo(f); igual(e.nombre, "final.bin"); });
         caso("archivo vacío", () -> { File f = nuevo(); cierto(motor(new Motor.Estado(base + "/vacio"), 4, f).bajar(), "no terminó"); igual(f.length(), 0L); });
         caso("avisa de un enlace que no existe", () -> { try { motor(new Motor.Estado(base + "/no"), 4, nuevo()).bajar(); throw new AssertionError("no avisó"); } catch (Motor.Fallo x) { igual(x.codigo, 404); } });
+        caso("reconoce la última versión publicada", () -> {
+            destino = "https://e.test/r/releases/tag/v0.10.2"; igual(Novedad.ultima(base + "/web"), "0.10.2");
+            for (String d : new String[] { "https://e.test/login", "https://e.test/releases/tag/v1.2.3-beta", "https://e.test/releases/tag/v1" }) { destino = d; cierto(Novedad.ultima(base + "/web") == null, d); }
+            cierto(Novedad.ultima(base + "/no") == null, "404");
+        });
+        caso("compara versiones por número", () -> {
+            cierto(Novedad.mayor("0.10.0", "0.9.9") && Novedad.mayor("1.0.0", "0.99.0"), "mayores");
+            cierto(!Novedad.mayor("0.4.0", "0.4.0") && !Novedad.mayor("0.3.9", "0.4.0") && !Novedad.mayor(null, "0.4.0") && !Novedad.mayor("x", "0.4.0"), "no mayores");
+        });
         caso("nombres seguros", () -> {
             URL u = new URL("https://e.test/dir/v%C3%ADdeo+1.mp4");
             igual(Motor.nombre(null, u), "vídeo+1.mp4");

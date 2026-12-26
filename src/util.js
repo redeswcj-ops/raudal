@@ -1,5 +1,6 @@
 import path from 'node:path';
 import fs from 'node:fs';
+import { redact } from './vault.js';
 
 const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i;
 
@@ -94,14 +95,14 @@ const EXT = new Map(Object.entries(CATEGORIES).flatMap(([c, l]) => l.split(' ').
 export const categoryOf = name => EXT.get(path.extname(name).slice(1).toLowerCase()) ?? 'Otros';
 
 /** Escritura atómica: un corte de luz nunca deja el JSON a medias. */
-export function writeJson(file, data) {
+export function writeJson(file, data, vault) {
   const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
+  fs.writeFileSync(tmp, JSON.stringify(data, vault?.replacer), { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
-export function readJson(file, fallback) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {
-    if (e.code !== 'ENOENT') { try { fs.copyFileSync(file, file + '.corrupto'); } catch {} }
+export function readJson(file, fallback, vault) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8'), vault?.reviver); } catch (e) {
+    if (e.code !== 'ENOENT') { try { fs.writeFileSync(file + '.corrupto', redact(fs.readFileSync(file, 'utf8')), { mode: 0o600 }); } catch {} }
     return fallback;
   }
 }

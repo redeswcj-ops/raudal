@@ -34,6 +34,10 @@
     <string name="conexiones">Conexiones por descarga</string>
     <string name="simultaneas">Descargas a la vez</string>
     <string name="solo_wifi">No usar datos móviles</string>
+    <string name="avisar_novedad">Avisar cuando haya una versión nueva</string>
+    <string name="novedad">Hay una versión nueva: Raudal %1$s. Pulsa para descargarla</string>
+    <string name="version">Raudal %1$s</string>
+    <string name="sin_navegador">No hay ningún navegador para descargarla.</string>
     <string name="canal_curso">Descargas en curso</string>
     <string name="canal_fin">Descargas terminadas</string>
     <plurals name="en_curso">
