@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Raudal</title>
+<link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<nav aria-label="Filtros">
+  <h1><img src="/icon.svg" alt="" width="26" height="26">Raudal</h1>
+  <div id="filters"></div>
+  <h2>Gestores</h2><div id="sources"></div>
+  <button id="settings" class="link">Ajustes</button>
+</nav>
+<main>
+  <header>
+    <button id="add" class="primary">Añadir enlaces</button>
+    <button id="grab">Extraer de una página</button>
+    <button id="pauseAll">Pausar todo</button>
+    <button id="resumeAll">Reanudar todo</button>
+    <button id="clear">Quitar completadas</button>
+    <input id="search" type="search" placeholder="Buscar" aria-label="Buscar descargas">
+  </header>
+  <p id="offline" class="banner" hidden>Se perdió la conexión con el servicio. Vuelve a abrir la aplicación.</p>
+  <p id="inbox" class="banner" hidden></p>
+  <p id="pair" class="banner" hidden></p>
+  <p id="quota" class="banner" hidden></p>
+  <ul id="list"></ul>
+  <p id="empty"></p>
+  <footer><span id="total"></span><label>Límite global (KB/s) <input id="limit" type="number" min="0" step="100" title="0 = sin límite"></label></footer>
+</main>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status"></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

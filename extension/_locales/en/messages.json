@@ -1,0 +1,53 @@
+{
+ "name": {
+  "message": "Raudal"
+ },
+ "desc": {
+  "message": "Sends browser downloads to Raudal on this computer."
+ },
+ "one": {
+  "message": "Download with Raudal"
+ },
+ "all": {
+  "message": "Send all links on the page"
+ },
+ "added": {
+  "message": "Download added"
+ },
+ "sent": {
+  "message": "$1 links sent. Choose them in the app."
+ },
+ "noapp": {
+  "message": "The app is not responding. Open it and try again."
+ },
+ "pair": {
+  "message": "Your permission is needed: press “Allow” in the app window."
+ },
+ "checking": {
+  "message": "Checking the app"
+ },
+ "connected": {
+  "message": "App connected"
+ },
+ "closed": {
+  "message": "The app is closed: the browser downloads"
+ },
+ "capture": {
+  "message": "Capture browser downloads"
+ },
+ "min": {
+  "message": "Only files larger than (MB)"
+ },
+ "skip": {
+  "message": "Do not capture on these sites"
+ },
+ "get": {
+  "message": "Download $1"
+ },
+ "fail": {
+  "message": "Failed: $1"
+ },
+ "ok": {
+  "message": "Added"
+ }
+}

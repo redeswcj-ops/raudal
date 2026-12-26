@@ -1,0 +1,122 @@
+import http from 'node:http';
+import https from 'node:https';
+import { ftpInfo, ftpOpen, isFtp, negotiate } from './curl.js';
+import { type1, type3, parseType2 } from './ntlm.js';
+
+export class HttpError extends Error {
+  constructor(status, headers = {}) {
+    super(`El servidor respondió HTTP ${status}`);
+    this.status = status;
+    const ra = Number(headers['retry-after']);
+    if (ra > 0) this.retryAfter = Math.min(ra, 300) * 1000;
+  }
+}
+
+const agents = new Map();
+function newAgent(protocol, proxy, opts) {
+  if (proxy) opts.proxyEnv = { HTTP_PROXY: proxy, HTTPS_PROXY: proxy };
+  return new (protocol === 'https:' ? https : http).Agent({ keepAlive: true, ...opts });
+}
+function agentFor(protocol, proxy) {
+  const key = protocol + '|' + (proxy || '');
+  if (!agents.has(key)) agents.set(key, newAgent(protocol, proxy, { maxSockets: Infinity, maxFreeSockets: 32 }));
+  return agents.get(key);
+}
+
+/** Opciones de red que salen de los ajustes. */
+export const via = s => ({ proxy: s.proxy, logins: s.logins });
+/** Acceso guardado para ese servidor exacto; nunca se usa en otro. */
+export const loginFor = (url, logins = []) => {
+  const u = new URL(url);
+  return logins.find(l => l.host === u.host.toLowerCase()) ?? logins.find(l => l.host === u.hostname.toLowerCase());
+};
+
+/** GET con redirecciones. Cookie/Authorization no viajan a otro origen. */
+export async function open(url, { headers = {}, signal, proxy, logins, timeout = 30000 } = {}) {
+  if (isFtp(url)) {
+    const m = /bytes=(\d+)-(\d+)/.exec(headers.Range ?? '');
+    return { res: ftpOpen(url, { range: m && [+m[1], +m[2]], login: loginFor(url, logins), signal, proxy }), url, headers };
+  }
+  let h = { 'Accept-Encoding': 'identity', Accept: '*/*', ...headers };
+  for (let i = 0; i <= 10; i++) {
+    const u = new URL(url);
+    if (!/^https?:$/.test(u.protocol)) throw new Error('Solo se admiten enlaces HTTP, HTTPS y FTP');
+    const res = await request(u, h, signal, proxy, timeout, loginFor(u, logins));
+    if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
+      const next = new URL(res.headers.location, u);
+      res.destroy();
+      if (next.origin !== u.origin) {
+        h = Object.fromEntries(Object.entries(h).filter(([k]) => !/^(cookie|authorization)$/i.test(k)));
+      }
+      url = next.href;
+      continue;
+    }
+    return { res, url: u.href, headers: h };
+  }
+  throw new Error('Demasiadas redirecciones');
+}
+
+async function request(u, h, signal, proxy, timeout, login) {
+  if (login?.type === 'basic') {
+    const auth = 'Basic ' + Buffer.from(`${login.user}:${login.password ?? ''}`).toString('base64');
+    return once(u, { ...h, Authorization: auth }, signal, proxy, timeout);
+  }
+  if (login?.type === 'windows') return negotiate(u, { headers: h, signal, proxy, timeout });
+  if (login?.type !== 'ntlm') return once(u, h, signal, proxy, timeout);
+  // NTLM autentica la conexión, no la petición: las dos vueltas van por el mismo socket.
+  const agent = newAgent(u.protocol, proxy, { maxSockets: 1 });
+  try {
+    let res = await once(u, { ...h, Authorization: 'NTLM ' + type1() }, signal, proxy, timeout, agent);
+    const c = res.statusCode === 401 && /(?:^|,\s*)NTLM\s+([\w+/=]+)/i.exec(res.headers['www-authenticate'] ?? '');
+    const challenge = c && parseType2(c[1]);
+    if (challenge) {
+      for await (const _ of res); // vaciar para reutilizar el socket
+      res = await once(u, { ...h, Authorization: 'NTLM ' + type3(login, challenge) }, signal, proxy, timeout, agent);
+    }
+    res.on('close', () => agent.destroy());
+    return res;
+  } catch (e) { agent.destroy(); throw e; }
+}
+
+function once(u, headers, signal, proxy, timeout, agent = agentFor(u.protocol, proxy)) {
+  return new Promise((resolve, reject) => {
+    const req = (u.protocol === 'https:' ? https : http).request(u, {
+      headers, signal, agent,
+    });
+    const t = setTimeout(() => req.destroy(new Error('El servidor no responde')), timeout);
+    req.on('response', res => { clearTimeout(t); res.on('error', () => {}); resolve(res); });
+    req.on('error', e => { clearTimeout(t); reject(e); });
+    req.end();
+  });
+}
+
+export function contentRange(headers) {
+  const m = /^bytes (\d+)-(\d+)\/(\d+|\*)$/i.exec(headers['content-range'] ?? '');
+  return m && { start: +m[1], end: +m[2] + 1, total: m[3] === '*' ? null : +m[3] };
+}
+
+/** Consulta tamaño, nombre y soporte de reanudación sin bajar el archivo. */
+export async function probe(url, opts = {}) {
+  if (isFtp(url)) {
+    const info = await ftpInfo(url, { ...opts, login: loginFor(url, opts.logins) });
+    return { res: { headers: {}, destroy() {} }, url, headers: opts.headers ?? {}, type: '', ...info };
+  }
+  let r = await open(url, { ...opts, headers: { ...opts.headers, Range: 'bytes=0-' } });
+  if (r.res.statusCode === 416) { r.res.destroy(); r = await open(url, opts); }
+  const { res } = r;
+  if (res.statusCode !== 200 && res.statusCode !== 206) { res.destroy(); throw new HttpError(res.statusCode, res.headers); }
+  return { ...r, ...describe(res) };
+}
+
+export function describe(res) {
+  const cr = res.statusCode === 206 ? contentRange(res.headers) : null;
+  const len = res.headers['content-length'];
+  const etag = res.headers.etag;
+  return {
+    resumable: !!cr?.total,
+    total: cr?.total ?? (res.statusCode === 200 && len != null ? +len : null),
+    type: (res.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase(),
+    // Las ETag débiles no garantizan igualdad byte a byte y no valen para If-Range.
+    validator: etag && !etag.startsWith('W/') ? etag : res.headers['last-modified'] ?? null,
+  };
+}

@@ -1,0 +1,301 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { Download } from './download.js';
+import { Limiter } from './limiter.js';
+import { isHls } from './hls.js';
+import { probe, via } from './net.js';
+import { isHttp, isLink, parseChecksum, readJson, safeName, writeJson } from './util.js';
+
+export const DEFAULTS = {
+  dir: path.join(os.homedir(), 'Downloads'),
+  useCategories: true,
+  connections: 16,
+  maxActive: 4,
+  retries: 10,
+  limit: 0,
+  proxy: '',
+  ffmpeg: '',
+  queues: [{ id: 'scheduled', name: 'Programada', enabled: false, start: '01:00', stop: '07:00', days: [0, 1, 2, 3, 4, 5, 6], maxActive: 0, syncHours: 0 }],
+  quota: { mb: 0, hours: 1 },
+  logins: [], // { host, type: 'basic' | 'ntlm' | 'windows', user, password }
+  antivirus: '',
+  trusted: [], // orígenes de la extensión de Firefox que el usuario ha permitido
+  language: '',
+  shutdownWhenDone: false,
+  providers: {
+    qbittorrent: { enabled: false, url: 'http://127.0.0.1:8080', user: '', password: '' },
+    jdownloader: { enabled: false, url: 'http://127.0.0.1:3128' },
+    aria2: { enabled: false, url: 'http://127.0.0.1:6800/jsonrpc', password: '' },
+  },
+};
+
+const PUBLIC = ['id', 'url', 'name', 'path', 'category', 'total', 'state', 'error', 'errorCode', 'queue', 'createdAt',
+  'finishedAt', 'resumable', 'connections', 'limit', 'referrer', 'checksum', 'verified', 'percent', 'kind', 'scan', 'checkedAt'];
+
+export class Manager {
+  items = new Map();
+  awaiting = null; // id de la descarga que espera un enlace renovado desde el navegador
+  #worked = false;
+  constructor(dataDir) {
+    this.dataDir = dataDir;
+    fs.mkdirSync(dataDir, { recursive: true });
+    const saved = readJson(path.join(dataDir, 'settings.json'), {});
+    this.settings = { ...structuredClone(DEFAULTS), ...saved, quota: { ...DEFAULTS.quota, ...saved.quota }, providers: structuredClone(DEFAULTS.providers) };
+    if (saved.schedule) { // v0.1 tenía un único horario
+      if (!saved.queues) Object.assign(this.settings.queues[0], saved.schedule);
+      delete this.settings.schedule;
+    }
+    this.usage = readJson(path.join(dataDir, 'usage.json'), { since: 0, bytes: 0 });
+    for (const k in this.settings.providers) Object.assign(this.settings.providers[k], saved.providers?.[k]);
+    this.limiter = new Limiter(this.settings.limit);
+    this.ctx = { settings: this.settings, limiter: this.limiter, count: n => this.#count(n), taken: p => [...this.items.values()].some(x => x.d.path === p && x.d.state !== 'done') };
+    for (const d of readJson(path.join(dataDir, 'downloads.json'), [])) {
+      if (LIVE.includes(d.state)) d.state = 'queued';
+      this.items.set(d.id, new Download(d, this.ctx));
+    }
+    this.timer = setInterval(() => this.tick(), 1000);
+    this.saver = setInterval(() => this.checkpoint(), 5000);
+  }
+
+  add(o) {
+    if (!isLink(o.url)) throw new Error('Solo se admiten enlaces HTTP, HTTPS y FTP');
+    if (o.dir && !path.isAbsolute(o.dir)) throw new Error('La carpeta debe ser una ruta completa');
+    const d = {
+      id: crypto.randomUUID(), url: o.url, createdAt: Date.now(),
+      state: o.paused ? 'paused' : 'queued', queue: this.#queueId(o.queue),
+      name: o.name ? safeName(o.name) : '', dir: o.dir || '', category: 'Otros',
+      referrer: isHttp(o.referrer) ? o.referrer : '', cookies: line(o.cookies), userAgent: line(o.userAgent),
+      connections: clamp(o.connections, 0, 32), limit: clamp(o.limit, 0, 1e12), checksum: parseChecksum(o.checksum),
+      kind: isHls(o.url, o.type) ? 'hls' : 'http', total: null,
+    };
+    this.items.set(d.id, new Download(d, this.ctx));
+    this.save(); this.tick();
+    return d;
+  }
+
+  get(id) { const x = this.items.get(id); if (!x) throw new Error('Esa descarga ya no está en la lista'); return x; }
+
+  async pause(id) {
+    const x = this.get(id);
+    x.requeue = false;
+    if (x.running) await x.stop();
+    if (x.d.state === 'queued') x.d.state = 'paused';
+    this.save();
+  }
+  resume(id) {
+    const { d } = this.get(id);
+    if (d.state === 'paused' || d.state === 'error') { d.state = 'queued'; d.error = null; d.now = true; }
+    this.save(); this.tick();
+  }
+  async restart(id) {
+    const x = this.get(id);
+    await x.stop();
+    if (x.d.path) await fs.promises.rm(x.part, { force: true });
+    Object.assign(x.d, { segments: null, state: 'queued', error: null, total: null, path: null, verified: false, replace: false, now: true });
+    this.save(); this.tick();
+  }
+  async remove(id, deleteFile) {
+    const x = this.get(id);
+    await x.stop();
+    if (x.d.path) {
+      if (x.d.state !== 'done') await fs.promises.rm(x.part, { force: true });
+      else if (deleteFile) await fs.promises.rm(x.d.path, { force: true });
+    }
+    this.items.delete(id);
+    if (this.awaiting === id) this.awaiting = null;
+    this.save();
+  }
+  async update(id, o) {
+    const x = this.get(id), { d } = x;
+    if (o.url) {
+      if (!isLink(o.url)) throw new Error('Solo se admiten enlaces HTTP, HTTPS y FTP');
+      await x.stop();
+      Object.assign(d, { url: o.url, verify: true, validator: null, state: 'queued', error: null, now: true });
+      if (o.cookies != null) d.cookies = line(o.cookies);
+      if (o.userAgent) d.userAgent = line(o.userAgent);
+      if (this.awaiting === id) this.awaiting = null;
+    }
+    if (o.limit != null) { d.limit = clamp(o.limit, 0, 1e12); x.limiter.set(d.limit); }
+    if (o.queue) d.queue = this.#queueId(o.queue);
+    this.save(); this.tick();
+  }
+
+  #queueId(id) { return this.settings.queues.some(q => q.id === id) ? id : 'main'; }
+
+  #count(n) {
+    const { usage: u, settings: { quota } } = this;
+    u.bytes += n;
+    if (quota.mb && u.bytes >= quota.mb * 1048576 && !this.blocked) { this.blocked = true; queueMicrotask(() => this.tick()); }
+  }
+  /** ¿Se agotó la cuota de MB de este periodo? */
+  #overQuota(now) {
+    const { usage: u, settings: { quota } } = this, period = quota.hours * 3600e3;
+    if (now - u.since >= period || now < u.since) Object.assign(u, { since: +now, bytes: 0 });
+    this.blocked = quota.mb > 0 && u.bytes >= quota.mb * 1048576;
+    this.quotaUntil = this.blocked ? u.since + period : null;
+    return this.blocked;
+  }
+
+  setSettings(o) {
+    const s = this.settings;
+    if (o.dir != null) { if (!path.isAbsolute(o.dir)) throw new Error('La carpeta debe ser una ruta completa'); s.dir = o.dir; }
+    if (o.proxy != null) { if (o.proxy && !isHttp(o.proxy)) throw new Error('El proxy debe tener la forma http://servidor:puerto'); s.proxy = o.proxy; }
+    if (o.connections != null) s.connections = clamp(o.connections, 1, 32);
+    if (o.maxActive != null) s.maxActive = clamp(o.maxActive, 1, 20);
+    if (o.retries != null) s.retries = clamp(o.retries, 0, 100);
+    if (o.limit != null) { s.limit = clamp(o.limit, 0, 1e12); this.limiter.set(s.limit); }
+    for (const k of ['useCategories', 'shutdownWhenDone']) if (o[k] != null) s[k] = !!o[k];
+    if (o.ffmpeg != null) s.ffmpeg = String(o.ffmpeg);
+    if (o.antivirus != null) s.antivirus = o.antivirus === 'defender' ? 'defender' : '';
+    if (o.language != null) s.language = /^[a-z]{2}$/.test(o.language) ? o.language : '';
+    if (o.quota) s.quota = { mb: clamp(o.quota.mb, 0, 1e9), hours: clamp(o.quota.hours, 1, 720) };
+    if (o.trusted) s.trusted = o.trusted.filter(t => /^moz-extension:\/\/[\da-f-]{36}$/.test(t)).slice(0, 20);
+    if (o.queues) {
+      const queues = o.queues.slice(0, 50).map(q => {
+        if (![q.start, q.stop].every(t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t))) throw new Error('Hora no válida');
+        const name = line(q.name).trim().slice(0, 60);
+        if (!name) throw new Error('Cada cola necesita un nombre');
+        return { id: /^[\w-]{1,40}$/.test(q.id ?? '') && q.id !== 'main' ? q.id : crypto.randomUUID(), name, enabled: !!q.enabled, start: q.start, stop: q.stop,
+          days: (q.days ?? []).map(Number).filter(n => n >= 0 && n < 7), maxActive: clamp(q.maxActive, 0, 20), syncHours: clamp(q.syncHours, 0, 8760) };
+      });
+      s.queues = queues;
+      // Lo que quedaba en una cola borrada no debe arrancar por sorpresa.
+      for (const { d } of this.items.values()) if (this.#queueId(d.queue) !== d.queue) { d.queue = 'main'; if (d.state === 'queued') d.state = 'paused'; }
+      this.save();
+    }
+    if (o.logins) s.logins = o.logins.slice(0, 200).map(l => {
+      const host = line(l.host).trim().toLowerCase().replace(/^[a-z]+:\/\//, '').replace(/\/.*$/, '');
+      if (!host) throw new Error('Cada acceso necesita un servidor');
+      const type = ['basic', 'ntlm', 'windows'].includes(l.type) ? l.type : 'basic';
+      if (type === 'windows') return { host, type, user: '', password: '' };
+      const old = s.logins.find(x => x.host === host && x.user === l.user);
+      return { host, type, user: line(l.user), password: line(l.password || old?.password) };
+    });
+    for (const [k, v] of Object.entries(o.providers ?? {})) {
+      const p = s.providers[k];
+      if (!p) continue;
+      if (v.url != null) { if (!isHttp(v.url)) throw new Error('Dirección no válida para ' + k); p.url = v.url; }
+      if (v.enabled != null) p.enabled = !!v.enabled;
+      if (v.user != null) p.user = String(v.user);
+      if (v.password) p.password = String(v.password); // vacío = conservar la guardada
+    }
+    writeJson(path.join(this.dataDir, 'settings.json'), s);
+    this.tick();
+  }
+
+  publicSettings() {
+    const s = structuredClone(this.settings);
+    for (const p of Object.values(s.providers)) { p.hasPassword = !!p.password; delete p.password; }
+    for (const l of s.logins) { l.hasPassword = !!l.password; delete l.password; }
+    return s;
+  }
+
+  tick(now = new Date()) {
+    const { queues } = this.settings, over = this.#overQuota(now);
+    const openNow = new Map(queues.map(q => [q.id, inWindow(q, now)]));
+    const may = x => !over && (x.d.now || (openNow.get(x.d.queue) ?? true));
+    const all = [...this.items.values()];
+    // Al cerrar el horario, lo programado vuelve a la cola salvo lo que el usuario inició a mano.
+    // Por cuota no se corta lo que no se puede reanudar: habría que bajarlo entero otra vez.
+    for (const x of all) if (x.running && x.d.state === 'active' && !may(x) && !(over && x.d.resumable !== true)) { x.requeue = true; x.stop(); }
+    let slots = this.settings.maxActive - all.filter(x => x.running).length;
+    for (const x of all) {
+      if (slots <= 0) break;
+      if (x.running || x.d.state !== 'queued' || !may(x)) continue;
+      const cap = queues.find(q => q.id === x.d.queue)?.maxActive;
+      if (cap && !x.d.now && all.filter(y => y.running && y.d.queue === x.d.queue).length >= cap) continue;
+      slots--;
+      this.#worked = true;
+      x.start().then(() => {
+        if (x.requeue && x.d.state === 'paused') x.d.state = 'queued'; else delete x.d.now;
+        x.requeue = false;
+        this.save();
+        if (['done', 'error'].includes(x.d.state)) this.#maybeShutdown();
+        this.tick();
+      });
+    }
+    for (const q of queues) if (q.syncHours && openNow.get(q.id) && !over) this.#sync(q, all, +now);
+  }
+
+  /** Vuelve a bajar los archivos de la cola que hayan cambiado en el servidor. */
+  #sync(q, all, now) {
+    for (const x of all) {
+      const { d } = x;
+      if (d.queue !== q.id || d.state !== 'done' || d.kind !== 'http' || x.checking || now - (d.checkedAt ?? d.finishedAt) < q.syncHours * 3600e3) continue;
+      x.checking = true;
+      d.checkedAt = now;
+      probe(d.url, { headers: x.headers(), ...via(this.settings) }).then(r => {
+        r.res.destroy();
+        if (this.closed || !this.items.has(d.id) || d.state !== 'done') return;
+        // Una página web en lugar del archivo suele ser un aviso o un inicio de sesión, no una versión nueva.
+        if (d.type != null && r.type === 'text/html' && d.type !== r.type) return;
+        const changed = (r.total != null && r.total !== d.total) || (r.validator && r.validator !== d.validator) || !fs.existsSync(d.path);
+        if (changed) Object.assign(d, { segments: null, state: 'queued', total: null, verified: false, replace: true });
+      }).catch(() => {}).finally(() => { x.checking = false; if (!this.closed) { this.save(); this.tick(); } });
+    }
+  }
+
+  #maybeShutdown() {
+    const busy = [...this.items.values()].some(x => x.running || x.d.state === 'queued');
+    if (busy || !this.#worked) return;
+    this.#worked = false;
+    if (![...this.items.values()].some(x => x.d.state === 'done')) return;
+    if (!this.settings.shutdownWhenDone || process.platform !== 'win32') return;
+    this.setSettings({ shutdownWhenDone: false }); // solo una vez
+    execFile('shutdown', ['/s', '/t', '120', '/c', 'Descargas terminadas. Para cancelar el apagado: shutdown /a']);
+  }
+
+  snapshot() {
+    return [...this.items.values()].map(x => ({
+      ...Object.fromEntries(PUBLIC.map(k => [k, x.d[k]])),
+      done: x.done, speed: x.speed, active: x.conns.size, awaiting: this.awaiting === x.d.id,
+      segments: x.d.total && x.d.state !== 'done' ? (x.d.segments ?? []).map(s => [s.start / x.d.total, s.pos / x.d.total, s.end / x.d.total, s.busy ? 1 : 0]) : [],
+    }));
+  }
+
+  /** Vuelca a disco los datos ANTES de guardar las posiciones, para no anotar bytes que no llegaron. */
+  async checkpoint() {
+    const active = [...this.items.values()].filter(x => x.fh);
+    if (!active.length || this.saving) return;
+    this.saving = true;
+    try {
+      const marks = active.map(x => [x, (x.d.segments ?? []).map(s => ({ start: s.start, pos: s.pos, end: s.end }))]);
+      await Promise.all(active.map(x => x.fh?.datasync().catch(() => {})));
+      this.save(new Map(marks.map(([x, s]) => [x.d.id, s])));
+    } finally { this.saving = false; }
+  }
+  save(marks) {
+    writeJson(path.join(this.dataDir, 'usage.json'), this.usage);
+    writeJson(path.join(this.dataDir, 'downloads.json'), [...this.items.values()].map(({ d }) => ({
+      ...d, segments: marks?.get(d.id) ?? d.segments?.map(s => ({ start: s.start, pos: s.pos, end: s.end })),
+    })));
+  }
+
+  async close() {
+    if (this.closed) return;
+    this.closed = true;
+    clearInterval(this.timer); clearInterval(this.saver);
+    this.tick = () => {};
+    const active = [...this.items.values()].filter(x => x.running);
+    await Promise.all(active.map(x => x.stop()));
+    for (const x of active) if (x.d.state === 'paused') x.d.state = 'queued'; // continúan al reabrir
+    this.save();
+  }
+}
+
+const LIVE = ['active', 'verifying', 'scanning'];
+
+export function inWindow({ enabled, start, stop, days }, now) {
+  if (!enabled) return false;
+  const t = now.getHours() * 60 + now.getMinutes();
+  const [a, b] = [start, stop].map(s => { const [h, m] = s.split(':'); return +h * 60 + +m; });
+  const today = days.includes(now.getDay()), yesterday = days.includes((now.getDay() + 6) % 7);
+  if (a < b) return today && t >= a && t < b;
+  return (today && t >= a) || (yesterday && t < b); // cruza la medianoche
+}
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, Math.floor(Number(v) || 0)));
+const line = v => String(v ?? '').replace(/[\r\n]/g, '');

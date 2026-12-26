@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { serve } from '../src/server.js';
+import { fileServer, listen, sha, tmp, until } from './helpers.js';
+
+const EXT = 'chrome-extension://mkeghaiggmlegoefaaloenlomfkicmma';
+async function app(t) {
+  const dir = tmp();
+  const a = await serve({ port: 0, data: path.join(dir, 'datos') });
+  a.mgr.setSettings({ dir });
+  t.after(async () => { await a.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const base = 'http://127.0.0.1:' + a.port;
+  const post = (p, body, headers = { Cookie: `adm_${a.port}=${a.token}` }) =>
+    fetch(base + '/api/' + p, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body ?? {}) });
+  return { ...a, base, post };
+}
+
+test('la API rechaza a quien no debe', async t => {
+  const a = await app(t);
+  assert.equal((await fetch(a.base + '/')).status, 401);
+  assert.equal((await a.post('downloads', { text: 'http://a/b' }, {})).status, 401);
+  assert.equal((await a.post('downloads', {}, { Cookie: `adm_${a.port}=${a.token}`, Origin: 'https://malo.example' })).status, 403);
+  assert.equal((await a.post('ext/add', { url: 'http://a/b' }, { Origin: 'https://malo.example' })).status, 403);
+  const status = await new Promise(r => http.get({ host: '127.0.0.1', port: a.port, path: '/api/ping', headers: { Host: 'malo.example' } }, x => { x.resume(); r(x.statusCode); }));
+  assert.equal(status, 403);
+  const login = await fetch(`${a.base}/?token=${a.token}`, { redirect: 'manual' });
+  assert.match(login.headers.get('set-cookie'), /HttpOnly; SameSite=Strict/);
+});
+test('la extensión captura solo si la app obtiene el mismo archivo', async t => {
+  const a = await app(t);
+  const data = crypto.randomBytes(3e6);
+  const srv = await fileServer({ data, etag: '"1"' });
+  const page = await listen((q, s) => { s.writeHead(200, { 'Content-Type': 'text/html' }); s.end('<a href="/x.zip">x</a><img src="i.png">'); });
+  t.after(() => { srv.close(); page.close(); });
+  const cap = async b => (await a.post('ext/capture', b, { Origin: EXT })).json();
+  assert.equal((await cap({ url: page.url + '/login', mime: 'application/zip' })).accepted, false);
+  assert.equal((await cap({ url: srv.url + '/a.bin', size: 5 })).accepted, false);
+  const r = await cap({ url: srv.url + '/a.bin', size: data.length, cookies: 'c=1' });
+  assert.ok(r.accepted);
+  const { d } = a.mgr.get(r.id);
+  await until(() => d.state === 'done');
+  assert.equal(sha(fs.readFileSync(d.path)), sha(data));
+  const { links } = await (await a.post('grab', { url: page.url + '/p/' })).json();
+  assert.deepEqual(links.map(l => l.url), [page.url + '/x.zip', page.url + '/p/i.png']);
+});
+test('no revela contraseñas en los ajustes', async t => {
+  const a = await app(t);
+  await a.post('settings', { providers: { aria2: { password: 'secreta' } } });
+  assert.ok(!JSON.stringify(a.mgr.publicSettings()).includes('secreta'));
+  assert.equal(a.mgr.settings.providers.aria2.password, 'secreta');
+});
+
+const read = async q => { let s = ''; for await (const c of q) s += c; return s; };
+test('qBittorrent: sesión, lista y órdenes', async t => {
+  const a = await app(t), log = [];
+  const q = await listen(async (req, res) => {
+    const b = await read(req);
+    if (req.url.endsWith('/auth/login')) { res.writeHead(204, { 'Set-Cookie': 'QBT_SID_8080=abc; path=/' }); return res.end(); }
+    if (req.headers.cookie !== 'QBT_SID_8080=abc') { res.writeHead(403); return res.end(); }
+    if (req.url.endsWith('/torrents/info')) return res.end(JSON.stringify([{ hash: 'h1', name: 'iso', size: 100, progress: 0.5, dlspeed: 7, state: 'downloading' }]));
+    log.push(req.url.split('/').pop() + ' ' + b); res.end();
+  });
+  t.after(q.close);
+  a.mgr.setSettings({ providers: { qbittorrent: { enabled: true, url: q.url, user: 'u', password: 'p' } } });
+  await a.providers.refresh();
+  assert.deepEqual(a.providers.state.qbittorrent.items, [{ id: 'h1', name: 'iso', total: 100, done: 50, speed: 7, state: 'active' }]);
+  await a.post('providers/qbittorrent/pause', { arg: 'h1' });
+  await a.post('providers/qbittorrent/remove', { arg: 'h1' });
+  assert.deepEqual(log, ['stop hashes=h1', 'delete hashes=h1&deleteFiles=false']);
+});
+test('JDownloader: lista y órdenes', async t => {
+  const a = await app(t), log = [];
+  const j = await listen((req, res) => {
+    const u = decodeURIComponent(req.url); log.push(u);
+    res.end(JSON.stringify({ data: u.includes('queryLinks') ? [{ uuid: 1700000000001, name: 'f.rar', bytesTotal: 10, bytesLoaded: 4, running: true, speed: 2, enabled: true }, { uuid: 1700000000002, name: 'g.rar', bytesTotal: 10, bytesLoaded: 4, speed: 0 }, { uuid: 1700000000003, name: 'h.rar', enabled: true }] : true }));
+  });
+  t.after(j.close);
+  a.mgr.setSettings({ providers: { jdownloader: { enabled: true, url: j.url } } });
+  await a.providers.refresh();
+  assert.deepEqual(a.providers.state.jdownloader.items.map(i => i.state), ['active', 'paused', 'queued']);
+  await a.post('providers/jdownloader/pause', { arg: '1700000000001' });
+  assert.ok(log.includes('/downloadsV2/setEnabled?false&[1700000000001]&[]'));
+});
+test('aria2: lista, clave y órdenes', async t => {
+  const a = await app(t), log = [];
+  const r = await listen(async (req, res) => {
+    const m = JSON.parse(await read(req)); log.push([m.method, ...m.params]);
+    res.end(JSON.stringify({ result: m.method === 'aria2.tellActive' ? [{ gid: 'g', status: 'active', totalLength: '9', completedLength: '3', downloadSpeed: '1', files: [{ path: '/d/x.iso' }] }] : m.method.includes('tell') ? [] : 'g' }));
+  });
+  t.after(r.close);
+  a.mgr.setSettings({ providers: { aria2: { enabled: true, url: r.url + '/jsonrpc', password: 'k' } } });
+  await a.providers.refresh();
+  assert.equal(a.providers.state.aria2.items[0].name, 'x.iso');
+  await a.post('downloads', { text: 'http://a/b.zip', target: 'aria2' });
+  assert.ok(log.some(l => JSON.stringify(l) === '["aria2.addUri","token:k",["http://a/b.zip"]]'));
+});

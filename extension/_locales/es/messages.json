@@ -1,0 +1,53 @@
+{
+ "name": {
+  "message": "Raudal"
+ },
+ "desc": {
+  "message": "Envía las descargas del navegador a Raudal, en este equipo."
+ },
+ "one": {
+  "message": "Descargar con Raudal"
+ },
+ "all": {
+  "message": "Enviar todos los enlaces de la página"
+ },
+ "added": {
+  "message": "Descarga añadida"
+ },
+ "sent": {
+  "message": "$1 enlaces enviados. Elígelos en la aplicación."
+ },
+ "noapp": {
+  "message": "La aplicación no responde. Ábrela e inténtalo de nuevo."
+ },
+ "pair": {
+  "message": "Falta tu permiso: pulsa «Permitir» en la ventana de la aplicación."
+ },
+ "checking": {
+  "message": "Comprobando la aplicación"
+ },
+ "connected": {
+  "message": "Aplicación conectada"
+ },
+ "closed": {
+  "message": "La aplicación está cerrada: descarga el navegador"
+ },
+ "capture": {
+  "message": "Capturar descargas del navegador"
+ },
+ "min": {
+  "message": "Solo archivos de más de (MB)"
+ },
+ "skip": {
+  "message": "No capturar en estos sitios"
+ },
+ "get": {
+  "message": "Bajar $1"
+ },
+ "fail": {
+  "message": "No se pudo: $1"
+ },
+ "ok": {
+  "message": "Añadido"
+ }
+}

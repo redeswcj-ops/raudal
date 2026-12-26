@@ -1,0 +1,245 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { Manager } from './manager.js';
+import { Providers } from './providers/index.js';
+import { probe, via } from './net.js';
+import { crawl } from './crawl.js';
+import { isHls } from './hls.js';
+import { categoryOf, isHttp, isLink, nameFromHeaders, nameFromUrl, parseUrls } from './util.js';
+
+export const VERSION = '0.3.0';
+export const PORT = Number(process.env.ADM_PORT) || 17890;
+// La carpeta y el identificador de /api/ping conservan el nombre anterior: así siguen valiendo los datos guardados.
+export const DATA = process.env.ADM_DATA || (process.platform === 'win32'
+  ? path.join(process.env.LOCALAPPDATA, 'AdministradorDeDescargas')
+  : path.join(os.homedir(), '.local', 'share', 'administrador-de-descargas'));
+// El navegador fija el Origin; el ID sale de la clave pública de extension/manifest.json.
+const EXTENSION = 'chrome-extension://mkeghaiggmlegoefaaloenlomfkicmma';
+const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/i18n.js': ['i18n.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/icon.svg': ['icon.svg', 'image/svg+xml'] };
+
+export async function serve({ port = PORT, data = DATA, onQuit = () => {} } = {}) {
+  fs.mkdirSync(data, { recursive: true });
+  const tokenFile = path.join(data, 'token');
+  if (!fs.existsSync(tokenFile)) fs.writeFileSync(tokenFile, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
+  const token = fs.readFileSync(tokenFile, 'utf8').trim();
+
+  // Ocupar el puerto antes de tocar los datos: evita dos instancias sobre la misma lista.
+  const server = http.createServer((q, s) => handle(q, s));
+  await new Promise((ok, no) => { server.once('error', no); server.listen(port, '127.0.0.1', ok); });
+  port = server.address().port;
+
+  const mgr = new Manager(data);
+  const providers = new Providers(mgr.settings);
+  const clients = new Set();
+  let pairing = null; // Firefox que pide conectarse y espera el permiso del usuario
+  let grabbing = null;
+  let inbox = []; // enlaces enviados por la extensión, a la espera de que el usuario elija
+
+  const state = () => ({ downloads: mgr.snapshot(), providers: Object.values(providers.state), settings: mgr.publicSettings(), inbox: inbox.length, pairing, quotaUntil: mgr.quotaUntil, grabbing: grabbing?.progress ?? null, version: VERSION });
+  let last = '';
+  const push = () => {
+    if (!clients.size) return;
+    const s = JSON.stringify(state());
+    if (s === last) return;
+    last = s;
+    for (const c of clients) c.write(`data: ${s}\n\n`);
+  };
+  const t1 = setInterval(push, 500);
+  const t2 = setInterval(() => { if (clients.size) providers.refresh(); }, 3000);
+
+  async function close() {
+    clearInterval(t1); clearInterval(t2);
+    grabbing?.ac.abort();
+    await mgr.close();
+    for (const c of clients) c.end();
+    server.close(); server.closeAllConnections();
+  }
+
+  const same = (a, b) => { a = Buffer.from(String(a)); b = Buffer.from(b); return a.length === b.length && crypto.timingSafeEqual(a, b); };
+  const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
+  const cookieName = 'adm_' + port;
+
+  async function handle(req, res) {
+    const json = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); };
+    try {
+      // Host fijo: impide ataques de DNS rebinding desde páginas web.
+      if (!hosts.includes(req.headers.host)) return json(403, { error: 'Host no permitido' });
+      const url = new URL(req.url, 'http://' + req.headers.host), p = url.pathname, origin = req.headers.origin;
+      if (p === '/api/ping') return json(200, { app: 'administrador-de-descargas', version: VERSION });
+
+      if (p.startsWith('/api/ext/')) {
+        // Firefox da a cada instalación un origen aleatorio: el usuario lo autoriza una vez desde la aplicación.
+        if (req.method === 'POST' && /^moz-extension:\/\/[\da-f-]{36}$/.test(origin ?? '') && !mgr.settings.trusted.includes(origin)) {
+          pairing = origin; push();
+          return json(403, { error: 'Permite la conexión de Firefox en la ventana de la aplicación' });
+        }
+        if ((origin !== EXTENSION && !mgr.settings.trusted.includes(origin)) || req.method !== 'POST') return json(403, { error: 'Origen no permitido' });
+        return json(200, await ext(p.slice(9), await body(req)));
+      }
+
+      if (p === '/' && url.searchParams.has('token')) {
+        if (!same(url.searchParams.get('token'), token)) return json(403, { error: 'Clave no válida' });
+        res.writeHead(302, { Location: '/', 'Set-Cookie': `${cookieName}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
+        return res.end();
+      }
+      const cookie = (req.headers.cookie ?? '').split(/;\s*/).find(c => c.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
+      if (!cookie || !same(cookie, token)) {
+        res.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8' });
+        return res.end('Abre Raudal con «npm start» o desde su acceso directo.');
+      }
+      if (origin && !hosts.includes(origin.replace('http://', ''))) return json(403, { error: 'Origen no permitido' });
+
+      if (req.method === 'GET' && FILES[p]) {
+        const [f, type] = FILES[p];
+        res.writeHead(200, { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'" });
+        return fs.createReadStream(path.join(PUBLIC, f)).pipe(res);
+      }
+      if (req.method === 'GET' && p === '/api/events') {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
+        res.write(`data: ${JSON.stringify(state())}\n\n`);
+        clients.add(res);
+        req.on('close', () => clients.delete(res));
+        providers.refresh();
+        return;
+      }
+      if (req.method !== 'POST') return json(404, { error: 'No existe' });
+      const out = await api(p.slice(5).split('/').map(decodeURIComponent), await body(req));
+      json(200, out ?? { ok: true });
+      last = ''; push();
+      if (p === '/api/quit') { await close(); onQuit(); }
+    } catch (e) {
+      if (!res.headersSent) json(400, { error: e.message }); else res.end();
+    }
+  }
+
+  async function api([root, id, action], b) {
+    if (root === 'downloads' && !id) {
+      const urls = Array.isArray(b.urls) ? b.urls : parseUrls(b.text);
+      if (!urls.length) throw new Error('No hay ningún enlace válido');
+      if (b.target && b.target !== 'own') {
+        for (const u of urls) await providers.act(b.target, 'add', u);
+        return { added: urls.length };
+      }
+      const one = urls.length === 1;
+      if (!one && b.checksum) throw new Error('La suma de verificación solo vale para un enlace');
+      for (const u of urls) mgr.add({ ...b, url: u, name: one ? b.name : '' });
+      return { added: urls.length };
+    }
+    if (root === 'downloads') {
+      if (id === 'all') {
+        for (const { d } of [...mgr.items.values()]) {
+          if (action === 'pause' && ['active', 'queued'].includes(d.state)) await mgr.pause(d.id);
+          if (action === 'resume' && d.state === 'paused') mgr.resume(d.id);
+          if (action === 'clear' && d.state === 'done') await mgr.remove(d.id, false);
+        }
+        return;
+      }
+      const { d } = mgr.get(id);
+      switch (action) {
+        case 'pause': return mgr.pause(id);
+        case 'resume': return mgr.resume(id);
+        case 'restart': return mgr.restart(id);
+        case 'remove': return mgr.remove(id, b.deleteFile === true);
+        case 'update': return mgr.update(id, b);
+        case 'await': mgr.awaiting = mgr.awaiting === id ? null : id; return;
+        case 'open': case 'folder':
+          if (!d.path || (action === 'open' && d.state !== 'done')) throw new Error('El archivo todavía no está listo');
+          return reveal(d.state === 'done' ? d.path : d.path + '.part', action === 'folder');
+      }
+    }
+    if (root === 'settings') { mgr.setSettings(b); return providers.refresh(); }
+    if (root === 'probe') return look(b.url, {});
+    if (root === 'grab' && id === 'stop') return grabbing?.ac.abort();
+    if (root === 'grab') return { links: await grab(b) };
+    if (root === 'pair') {
+      if (b.allow && pairing && b.origin === pairing) mgr.setSettings({ trusted: [...mgr.settings.trusted, pairing] });
+      pairing = null; return;
+    }
+    if (root === 'inbox') { const l = inbox; inbox = []; return { links: l }; }
+    if (root === 'providers') return providers.act(id, action, b.arg);
+    if (root === 'quit') return;
+    throw new Error('Operación desconocida');
+  }
+
+  async function look(url, headers) {
+    if (!isLink(url)) throw new Error('Solo se admiten enlaces HTTP, HTTPS y FTP');
+    const r = await probe(url, { headers, ...via(mgr.settings), timeout: 10000 });
+    r.res.destroy();
+    const name = nameFromHeaders(r.res.headers, r.url);
+    return { name, total: r.total, resumable: r.resumable, type: r.type, category: categoryOf(name) };
+  }
+
+  async function ext(op, b) {
+    if (op === 'capture') {
+      // Se comprueba que la app obtiene el MISMO archivo que el navegador; si no, sigue el navegador.
+      const h = { ...(b.cookies && { Cookie: line(b.cookies) }), ...(b.referrer && { Referer: line(b.referrer) }), 'User-Agent': line(b.userAgent) };
+      let info;
+      try { info = await look(b.url, h); } catch (e) { return { accepted: false, reason: e.message }; }
+      const html = /^(text\/html|application\/xhtml)/;
+      if (html.test(info.type) && !html.test(b.mime ?? '')) return { accepted: false, reason: 'requiere el navegador' };
+      if (b.size > 0 && info.total != null && info.total !== b.size) return { accepted: false, reason: 'tamaño distinto' };
+      if (mgr.awaiting) {
+        const w = mgr.items.get(mgr.awaiting);
+        if (w && (w.d.total == null || w.d.total === info.total)) { await mgr.update(w.d.id, b); return { accepted: true, renewed: true }; }
+      }
+      const d = mgr.add({ ...b, name: b.name || info.name });
+      return { accepted: true, id: d.id };
+    }
+    if (op === 'hello') return { ok: true };
+    if (op === 'add') { mgr.add(b); return { accepted: true }; }
+    if (op === 'links') {
+      inbox = (b.links ?? []).filter(isHttp).slice(0, 5000).map(item);
+      last = ''; push();
+      return { accepted: true, count: inbox.length, watching: clients.size > 0 };
+    }
+    throw new Error('Operación desconocida');
+  }
+
+  async function grab({ url, depth, maxPages, below }) {
+    if (grabbing) throw new Error('Ya hay una búsqueda de enlaces en marcha');
+    const ac = new AbortController(), job = grabbing = { ac, progress: { pages: 0, links: 0 } };
+    try {
+      const links = await crawl(url, { depth: Math.min(5, Math.max(0, +depth || 0)), maxPages: Math.min(2000, Math.max(1, +maxPages || 200)), below: !!below,
+        net: via(mgr.settings), signal: ac.signal, progress: job.progress });
+      return links.map(item);
+    } finally { grabbing = null; }
+  }
+
+  return { server, port, token, mgr, providers, close };
+}
+
+const item = url => { const name = nameFromUrl(url); return { url, name, category: isHls(url) ? 'Video' : categoryOf(name) }; };
+const line = v => String(v ?? '').replace(/[\r\n]/g, '');
+
+async function body(req) {
+  if (!/^application\/json/.test(req.headers['content-type'] ?? '')) throw new Error('Se esperaba JSON');
+  let s = '';
+  req.setEncoding('utf8');
+  for await (const c of req) { s += c; if (s.length > 4e6) throw new Error('Petición demasiado grande'); }
+  const v = JSON.parse(s || '{}');
+  if (!v || typeof v !== 'object') throw new Error('Petición no válida');
+  return v;
+}
+
+function reveal(file, select) {
+  if (!fs.existsSync(file)) throw new Error('El archivo ya no está en esa carpeta');
+  const opts = { detached: true, stdio: 'ignore' };
+  let p;
+  if (process.platform === 'win32') p = spawn('explorer.exe', [select ? `/select,"${file}"` : `"${file}"`], { ...opts, windowsVerbatimArguments: true });
+  else p = spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [select ? path.dirname(file) : file], opts);
+  p.on('error', () => {});
+  p.unref();
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const app = await serve({ onQuit: () => process.exit(0) });
+  console.log(`Raudal en http://127.0.0.1:${app.port}`);
+  for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, async () => { await app.close(); process.exit(0); });
+}
