@@ -49,5 +49,56 @@
  },
  "ok": {
   "message": "Added"
+ },
+ "activate": {
+  "message": "Turn on the extension"
+ },
+ "privacy": {
+  "message": "Data and privacy"
+ },
+ "consent": {
+  "message": "The extension is not turned on yet"
+ },
+ "w_title": {
+  "message": "Turn on Raudal in this browser"
+ },
+ "w_intro": {
+  "message": "The extension hands your downloads to the Raudal app on this computer. To do that it uses this data:"
+ },
+ "w_download": {
+  "message": "For each download: its address, the page you requested it from, the file’s name, size and type, and your browser version."
+ },
+ "w_cookies": {
+  "message": "The cookies of the site that hosts the file, so it can be downloaded with your signed-in session."
+ },
+ "w_media": {
+  "message": "The addresses of the videos and audio that load in your tabs, to offer them in the extension’s button. They are kept in memory only and sent if you choose to download them."
+ },
+ "w_links": {
+  "message": "The links on a page, when you choose “Send all links on the page”."
+ },
+ "w_where": {
+  "message": "The extension sends this data only to Raudal, inside this computer. Raudal uses it to request the file from its site. There are no ads or usage statistics."
+ },
+ "w_yes": {
+  "message": "Accept and turn on"
+ },
+ "w_no": {
+  "message": "Not now"
+ },
+ "w_stop": {
+  "message": "Turn off"
+ },
+ "w_on": {
+  "message": "Extension turned on."
+ },
+ "w_off": {
+  "message": "Extension turned off: it reads and sends nothing."
+ },
+ "w_policy": {
+  "message": "Privacy policy"
+ },
+ "w_app": {
+  "message": "Download the Raudal app"
  }
 }

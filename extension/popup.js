@@ -2,7 +2,8 @@ const $ = id => document.getElementById(id);
 const msg = (k, ...a) => chrome.i18n.getMessage(k, a);
 document.documentElement.lang = chrome.i18n.getUILanguage();
 for (const e of document.querySelectorAll('[data-t]')) e.textContent = msg(e.dataset.t);
-chrome.runtime.sendMessage({ hello: true }).then(k => { $('st').textContent = msg(k); });
+chrome.runtime.sendMessage({ hello: true }).then(k => { $('st').textContent = msg(k); $('activate').hidden = k !== 'consent'; });
+for (const id of ['activate', 'privacy']) $(id).onclick = async e => { e.preventDefault(); await chrome.runtime.sendMessage({ welcome: true }); window.close(); };
 chrome.storage.local.get({ enabled: true, minMB: 1, skipHosts: '' }).then(c => {
   $('enabled').checked = c.enabled; $('minMB').value = c.minMB; $('skipHosts').value = c.skipHosts;
 });

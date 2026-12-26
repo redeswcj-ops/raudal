@@ -130,7 +130,7 @@ function render() {
   $('pair').hidden = !S.pairing;
   if (S.pairing && $('pair').dataset.origin !== S.pairing) {
     const answer = allow => act('pair', { allow, origin: S.pairing });
-    $('pair').replaceChildren(t('Una extensión de Firefox quiere enviar descargas a esta aplicación. Permítelo solo si acabas de instalarla.'),
+    $('pair').replaceChildren(t('Una extensión del navegador quiere enviar descargas a esta aplicación. Permítelo solo si acabas de instalarla.'),
       h('span', { className: 'acts' }, h('button', { textContent: t('Permitir'), onclick: answer(true) }), h('button', { textContent: t('Rechazar'), onclick: answer(false) })));
   }
   $('pair').dataset.origin = S.pairing ?? '';
@@ -140,6 +140,7 @@ function render() {
   $('warning').hidden = !S.warning;
   if (S.warning) $('warning').textContent = t('No se pudo guardar la lista de descargas: {0}', t(S.warning));
   updateBanner(S.update);
+  if ($('linked')) $('linked').textContent = linkedText();
   if ($('remoteState')) $('remoteState').textContent = remoteState();
   if (S.grabbing && $('dlg').open && $('crawl')) $('crawl').textContent = t('{0} páginas revisadas, {1} enlaces', S.grabbing.pages, S.grabbing.links ?? 0);
 }
@@ -225,6 +226,21 @@ function removeDlg(d) {
     done ? check('Borrar también el archivo del disco (no se puede deshacer)', 'del', false) : null], 'Quitar', f => post(`downloads/${d.id}/remove`, { deleteFile: !!f.del?.checked }));
 }
 const remoteState = () => !S.remote?.connected ? t('Conectando con el servicio del mando') : S.remote.phones ? t(S.remote.phones === 1 ? '{0} móvil conectado' : '{0} móviles conectados', S.remote.phones) : t('Listo. No hay ningún móvil conectado ahora.');
+// Direcciones de la extensión en cada tienda. Vacía: todavía no está publicada.
+const STORES = { Chrome: '', Edge: '', Firefox: '' };
+const linkedText = () => S.pairing ? t('Un navegador pide permiso: cierra este cuadro y pulsa «Permitir».') : S.linked ? t('Extensión conectada.') : t('Esperando a que se conecte la extensión.');
+function extension() {
+  const stores = Object.entries(STORES).filter(([, url]) => url), step = text => h('li', { textContent: t(text) });
+  dialog('Extensión del navegador', [
+    h('p', { textContent: t('Con la extensión, lo que descargas en el navegador pasa a Raudal. Si Raudal está cerrado, descarga el navegador.') }),
+    ...stores.map(([name, url]) => h('p', {}, h('a', { href: url, target: '_blank', rel: 'noreferrer', textContent: t('Instalar en {0}', name) }))),
+    stores.length ? null : h('ol', {}, step('En Chrome, Edge o Brave, escribe chrome://extensions en la barra de direcciones.'), step('Activa el modo de desarrollador.'), step('Pulsa «Cargar descomprimida» y elige esta carpeta:')),
+    stores.length ? null : h('p', { className: 'path', textContent: S.extensionDir }),
+    stores.length ? null : h('p', {}, h('button', { type: 'button', textContent: t('Abrir la carpeta'), onclick: act('extension') })),
+    h('p', { textContent: t('Después, acepta en la página que abre la extensión.') }),
+    h('p', { id: 'linked', role: 'status', textContent: linkedText() }),
+  ], 'Listo', () => {}, () => { if (!S.settings.guided) post('settings', { guided: true }).catch(() => {}); });
+}
 async function remote() {
   const { link } = await post('remote');
   const change = what => run(async () => { await post('remote/' + what); await remote(); });
@@ -327,7 +343,7 @@ function grabDlg() {
 }
 
 $('add').onclick = () => add();
-$('settings').onclick = settings; $('remote').onclick = run(remote);
+$('settings').onclick = settings; $('extension').onclick = extension; $('remote').onclick = run(remote);
 $('grab').onclick = grabDlg;
 $('pauseAll').onclick = act('downloads/all/pause'); $('resumeAll').onclick = act('downloads/all/resume'); $('clear').onclick = act('downloads/all/clear');
 $('limit').onchange = run(() => post('settings', { limit: $('limit').value * 1024 }));
@@ -338,5 +354,5 @@ addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); const s = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text'); if (LINK.test(s)) add(s); });
 
 const es = new EventSource('/api/events');
-es.onmessage = e => { const v = S.version; S = JSON.parse(e.data); if (v && v !== S.version) return location.reload(); if (setLang(S.settings.language)) { for (const r of rows.values()) r.sig = null; } $('offline').hidden = true; render(); };
+es.onmessage = e => { const v = S.version; S = JSON.parse(e.data); if (v && v !== S.version) return location.reload(); if (setLang(S.settings.language)) { for (const r of rows.values()) r.sig = null; } $('offline').hidden = true; render(); if (!v && !S.settings.guided && !$('dlg').open) extension(); };
 es.onerror = () => { $('offline').hidden = false; };

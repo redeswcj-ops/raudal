@@ -48,7 +48,7 @@ test('traduce mensajes ya completos y no toca lo desconocido', () => {
 test('la extensión tiene los mismos textos en cada idioma', () => {
   const m = l => JSON.parse(read(`extension/_locales/${l}/messages.json`));
   assert.deepEqual(Object.keys(m('es')), Object.keys(m('en')));
-  const used = [...(read('extension/background.js') + read('extension/popup.js')).matchAll(/msg\('(\w+)'/g)].map(x => x[1]).concat([...read('extension/popup.html').matchAll(/data-t="(\w+)"/g)].map(x => x[1]));
+  const used = [...(read('extension/background.js') + read('extension/popup.js') + read('extension/bienvenida.js')).matchAll(/msg\('(\w+)'/g)].map(x => x[1]).concat([...(read('extension/popup.html') + read('extension/bienvenida.html')).matchAll(/data-t="(\w+)"/g)].map(x => x[1]));
   for (const k of used) assert.ok(m('es')[k], k);
   const v = f => JSON.parse(read(f)).version;
   assert.equal(v('package.json'), v('extension/manifest.json'));

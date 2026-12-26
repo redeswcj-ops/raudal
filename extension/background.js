@@ -3,7 +3,19 @@ const DEFAULTS = { enabled: true, minMB: 1, skipHosts: '' };
 
 const msg = (k, ...a) => chrome.i18n.getMessage(k, a.map(String));
 
+// Sin el permiso que se da en bienvenida.html no se lee ni se envía nada.
+const consent = async () => (await chrome.storage.local.get({ consent: false })).consent;
+const welcome = () => chrome.tabs.create({ url: chrome.runtime.getURL('bienvenida.html') });
+
+// Se abre una sola vez, también en las copias que ya estaban instaladas antes de pedir permiso.
+chrome.storage.local.get({ consent: false, welcomed: false }).then(async s => {
+  if (s.consent || s.welcomed) return;
+  await chrome.storage.local.set({ welcomed: true });
+  await welcome();
+});
+
 async function send(op, body, ms = 12000) {
+  if (!await consent()) throw Object.assign(new Error(msg('consent')), { status: 'consent' });
   const r = await fetch(APP + op, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms) });
   const j = await r.json();
   if (!r.ok) throw Object.assign(new Error(j.error), { status: r.status });
@@ -27,7 +39,10 @@ if (chrome.downloads.onDeterminingFilename) chrome.downloads.onDeterminingFilena
 else chrome.downloads.onCreated.addListener(async item => {
   try {
     if (item.state !== 'in_progress' || !await capture(item)) return;
-    await chrome.downloads.cancel(item.id);
+    await chrome.downloads.cancel(item.id).catch(() => {});
+    // Un archivo rápido puede terminar antes de que la aplicación conteste: su copia sobra.
+    const [now] = await chrome.downloads.search({ id: item.id });
+    if (now?.state === 'complete') await chrome.downloads.removeFile(item.id);
     await chrome.downloads.erase({ id: item.id });
   } catch {}
 });
@@ -35,7 +50,7 @@ else chrome.downloads.onCreated.addListener(async item => {
 async function capture(item) {
   const cfg = await chrome.storage.local.get(DEFAULTS);
   const url = item.finalUrl || item.url;
-  if (!cfg.enabled || item.incognito || !/^https?:/.test(url)) return false;
+  if (!await consent() || !cfg.enabled || item.incognito || !/^https?:/.test(url)) return false;
   if (item.byExtensionId && item.byExtensionId !== chrome.runtime.id) return false;
   if (item.totalBytes > 0 && item.totalBytes < cfg.minMB * 1048576) return false;
   const host = new URL(url).hostname;
@@ -47,6 +62,7 @@ async function capture(item) {
 }
 
 async function addUrl(url, tab, type) {
+  if (!await consent()) throw Object.assign(new Error(msg('consent')), { status: 'consent' });
   await send('add', { url, type, referrer: tab?.url, cookies: tab?.incognito ? '' : await cookiesFor(url), userAgent: navigator.userAgent });
 }
 
@@ -57,6 +73,7 @@ chrome.runtime.onInstalled.addListener(() => {
   });
 });
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (!await consent()) return welcome();
   try {
     if (info.menuItemId === 'one') { await addUrl(info.linkUrl || info.srcUrl, tab, ''); return note(msg('added')); }
     const [{ result }] = await chrome.scripting.executeScript({
@@ -70,6 +87,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 // Vídeo y audio de la pestaña: solo se anotan las direcciones, en memoria de sesión.
 let queue = Promise.resolve();
 const update = (tabId, f) => (queue = queue.then(async () => {
+  if (!await consent()) return;
   const k = 'tab' + tabId, v = (await chrome.storage.session.get(k))[k] ?? [];
   const n = f(v);
   await chrome.storage.session.set({ [k]: n });
@@ -89,7 +107,8 @@ chrome.webRequest.onHeadersReceived.addListener(d => {
 chrome.tabs.onRemoved.addListener(id => chrome.storage.session.remove('tab' + id));
 
 chrome.runtime.onMessage.addListener((m, _s, reply) => {
-  if (m.hello) send('hello', {}, 2000).then(() => reply('connected'), e => reply(e.status === 403 ? 'pair' : 'closed'));
+  if (m.hello) send('hello', {}, 2000).then(() => reply('connected'), e => reply(e.status === 403 ? 'pair' : e.status === 'consent' ? 'consent' : 'closed'));
+  if (m.welcome) welcome().then(() => reply());
   if (m.add) chrome.tabs.get(m.tabId).then(t => addUrl(m.add, t, m.type)).then(() => reply({ ok: true }), e => reply({ error: e.message }));
   return true;
 });

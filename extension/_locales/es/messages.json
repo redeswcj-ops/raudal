@@ -49,5 +49,56 @@
  },
  "ok": {
   "message": "Añadido"
+ },
+ "activate": {
+  "message": "Activar la extensión"
+ },
+ "privacy": {
+  "message": "Datos y privacidad"
+ },
+ "consent": {
+  "message": "Falta activar la extensión"
+ },
+ "w_title": {
+  "message": "Activa Raudal en este navegador"
+ },
+ "w_intro": {
+  "message": "La extensión pasa tus descargas a la aplicación Raudal de este equipo. Para hacerlo usa estos datos:"
+ },
+ "w_download": {
+  "message": "De cada descarga: su dirección, la página desde la que la pides, el nombre, el tamaño y el tipo del archivo, y la versión de tu navegador."
+ },
+ "w_cookies": {
+  "message": "Las cookies del sitio que tiene el archivo, para poder bajarlo con tu sesión iniciada."
+ },
+ "w_media": {
+  "message": "Las direcciones de los vídeos y audios que se cargan en tus pestañas, para ofrecértelos en el botón de la extensión. Se guardan solo en memoria y se envían si eliges bajarlos."
+ },
+ "w_links": {
+  "message": "Los enlaces de una página, cuando pides «Enviar todos los enlaces de la página»."
+ },
+ "w_where": {
+  "message": "La extensión envía estos datos solo a Raudal, dentro de este equipo. Raudal los usa para pedir el archivo a su sitio. No hay anuncios ni estadísticas de uso."
+ },
+ "w_yes": {
+  "message": "Aceptar y activar"
+ },
+ "w_no": {
+  "message": "Ahora no"
+ },
+ "w_stop": {
+  "message": "Desactivar"
+ },
+ "w_on": {
+  "message": "Extensión activada."
+ },
+ "w_off": {
+  "message": "Extensión desactivada: no lee ni envía nada."
+ },
+ "w_policy": {
+  "message": "Política de privacidad"
+ },
+ "w_app": {
+  "message": "Descargar la aplicación Raudal"
  }
 }

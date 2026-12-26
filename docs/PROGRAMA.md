@@ -8,7 +8,7 @@ El objetivo es una versión 1.0 que pueda sustituir a IDM en el uso diario. Las 
 | 2. Seguridad y actualizaciones | 0.4 | Contraseñas cifradas y aviso de versión nueva | Hecha |
 | Mando a distancia y Linux | 0.5 | Manejar el ordenador desde el móvil, e instalador para Linux | Hecha |
 | 3. Fiabilidad | 0.6 | Ninguna descarga dañada, aunque falle la red o el equipo | Hecha |
-| 4. Navegadores | 0.7 | Extensión instalable desde las tiendas | Pendiente |
+| 4. Navegadores | 0.7 | Extensión instalable desde las tiendas | Publicada; faltan las tiendas |
 | 5. Vídeo | 0.8 | Elegir calidad y guardar vídeo sin instalar nada aparte | Pendiente |
 | 6. Móvil y acabado | 0.9 | App y mando pulidos, accesibles y rápidos con listas grandes | Pendiente |
 | 7. Versión definitiva | 1.0 | Uso diario sin fallos graves | Pendiente |
@@ -42,6 +42,14 @@ El objetivo es una versión 1.0 que pueda sustituir a IDM en el uso diario. Las 
 **Sale cuando:** se instala desde la tienda en Chrome, Edge y Firefox, y captura descargas en los tres.
 
 **Hace falta:** cuentas de desarrollador en las tres tiendas; la de Chrome tiene un pago inicial. Las tiendas revisan cada extensión y su plazo no depende del proyecto, así que conviene abrir las cuentas durante la fase 3.
+
+**Estado (26 de diciembre de 2026):**
+
+- Punto 1: hecho. La extensión pide permiso antes de leer o enviar nada, y solo accede a sitios `http` y `https`. Cada permiso está justificado en `docs/tiendas/FICHA.md`.
+- Punto 2: hecho. Textos, capturas y logotipo en `docs/tiendas/`; política de privacidad en `web/public/privacidad.html`, publicada en <https://raudal.wicer.app/privacidad>.
+- Punto 3: pendiente de las cuentas de desarrollador.
+- Punto 4: la guía del primer uso está hecha. Los enlaces se ponen cuando existan las fichas.
+- Punto 5: hecho. Chrome, Edge, Brave y Firefox, comprobados con `npm run test:navegadores`.
 
 ## Fase 5. Vídeo (0.8)
 

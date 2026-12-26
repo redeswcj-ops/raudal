@@ -1,6 +1,6 @@
 # Raudal
 
-Gestor de descargas para Windows y Linux que descarga por su cuenta, con reparto dinámico entre conexiones, y reúne en una sola ventana lo que hacen **JDownloader 2**, **qBittorrent** y **aria2/Motrix**. Captura además las descargas de Chrome, Edge y Brave, y tiene una extensión para Firefox. Interfaz en español e inglés. Desde el móvil puedes [ver y manejar las descargas del ordenador](#mando-a-distancia). También hay una app para [Android](#android). Web: [raudal.wicer.app](https://raudal.wicer.app).
+Gestor de descargas para Windows y Linux que descarga por su cuenta, con reparto dinámico entre conexiones, y reúne en una sola ventana lo que hacen **JDownloader 2**, **qBittorrent** y **aria2/Motrix**. Captura además las descargas de Chrome, Edge, Brave y Firefox. Interfaz en español e inglés. Desde el móvil puedes [ver y manejar las descargas del ordenador](#mando-a-distancia). También hay una app para [Android](#android). Web: [raudal.wicer.app](https://raudal.wicer.app).
 
 La comparación con Internet Download Manager, con lo que iguala, lo que añade y lo que todavía le falta, está en [docs/ANALISIS-IDM.md](docs/ANALISIS-IDM.md). Lo que viene después, en [docs/PROGRAMA.md](docs/PROGRAMA.md).
 
@@ -72,11 +72,14 @@ node android/crear.js
 
 ## Extensión del navegador
 
+Al abrirse por primera vez, Raudal explica estos pasos. Después están en «Extensión del navegador», en la barra lateral.
+
 1. Abre `chrome://extensions` (o `edge://extensions`, `brave://extensions`).
 2. Activa el modo de desarrollador.
 3. Pulsa «Cargar descomprimida» y elige la carpeta `extension` (si usaste el instalador, `%LOCALAPPDATA%\Programs\Raudal\extension` en Windows o `~/.local/lib/raudal/extension` en Linux).
+4. Acepta en la página que abre la extensión. Hasta entonces no lee ni envía nada.
 
-En Firefox (128 o posterior): abre `about:debugging#/runtime/this-firefox`, pulsa «Cargar complemento temporal» y elige `extension/manifest.json`. La primera vez, la aplicación pide permiso para esa extensión. Firefox la quita al cerrarse; para dejarla fija tendría que firmarla Mozilla.
+En Firefox (140 o posterior): abre `about:debugging#/runtime/this-firefox`, pulsa «Cargar complemento temporal» y elige `extension/manifest.json`. La primera vez, la aplicación pide permiso para esa extensión. Firefox la quita al cerrarse; para dejarla fija tendría que firmarla Mozilla.
 
 A partir de ahí las descargas de más de 1 MB pasan a la aplicación. Si la aplicación está cerrada o no puede obtener el mismo archivo, la descarga sigue en el navegador. El umbral, los sitios excluidos y el vídeo detectado en la pestaña están en el botón de la extensión.
 
@@ -94,6 +97,7 @@ IDM no ofrece una vía conocida para leer o controlar su lista desde otro progra
 
 ## Privacidad y seguridad
 
+- Qué datos usa la extensión y a dónde van: [política de privacidad](https://raudal.wicer.app/privacidad).
 - El servicio solo escucha en `127.0.0.1` y exige una clave local. No envía datos a terceros. Si activas el mando a distancia, se conecta además al repetidor, que solo ve mensajes cifrados.
 - Raudal consulta en GitHub si hay una versión nueva al abrirse y cada 6 horas. Se desactiva en Ajustes, «Avisar cuando haya una versión nueva».
 - Las cookies que pasa la extensión se guardan mientras dura la descarga y se borran al completarse.
@@ -139,6 +143,16 @@ npm run instalador
 ```powershell
 npm run test:instalador
 ```
+
+```powershell
+npm run test:navegadores
+```
+
+```powershell
+npm run extension
+```
+
+`test:navegadores` comprueba la captura en los Chrome, Edge, Brave y Firefox instalados, con perfiles temporales. `extension` crea en `dist/extension/` los paquetes para las tiendas; sus textos están en `docs/tiendas/FICHA.md`.
 
 `ADM_PORT` y `ADM_DATA` cambian el puerto (17890) y la carpeta de datos; la extensión usa siempre el puerto 17890.
 

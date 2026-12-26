@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_name__",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "__MSG_desc__",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwYH7ZOhow866/77XI2SRIBZIAxyJIJzz8wX1jzuJfRDoMFidEV9DXzU22t1r1bKffiqI8RJ6IG6gPP6Sqr0jukcT8VQJlUxuLEZKRVJfze+kpjVYV0xlwJSeiyTltuQbkRrmD/eqMMTujwWAujqKm9cD0bBjoT0ziNonrk17xoeAcrdWGvYSfzoH7lBPeEMk7okzqcWDB3G3CfnG2UOQ1Ves1xtUdQuVQvezfJZnDI/r6LMROz8Zsi9j0vzGfWLV7BSbJP3O6NTfJ7vU5Wmq+TniR19UEF3rRAph7EZg+4pLkxY23DQNI1qKucpxqMQ3QFKXTI16Y4zrRncopOXQzQIDAQAB",
   "minimum_chrome_version": "121",
@@ -15,7 +15,8 @@
     "notifications"
   ],
   "host_permissions": [
-    "<all_urls>"
+    "http://*/*",
+    "https://*/*"
   ],
   "background": {
     "service_worker": "background.js",
@@ -25,16 +26,34 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "__MSG_name__"
+    "default_title": "__MSG_name__",
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png"
+    }
   },
   "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
     "128": "icon.png"
   },
   "default_locale": "es",
   "browser_specific_settings": {
     "gecko": {
-      "id": "administrador-de-descargas@local",
-      "strict_min_version": "128.0"
+      "id": "raudal@wicer.app",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "browsingActivity",
+          "websiteActivity",
+          "websiteContent"
+        ]
+      }
     }
+  },
+  "homepage_url": "https://raudal.wicer.app/",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
   }
 }

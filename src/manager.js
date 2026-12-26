@@ -33,7 +33,8 @@ export const DEFAULTS = {
   logins: [], // { host, type: 'basic' | 'ntlm' | 'windows', user, password }
   antivirus: '',
   checkUpdates: true,
-  trusted: [], // orígenes de la extensión de Firefox que el usuario ha permitido
+  trusted: [], // orígenes de la extensión que el usuario ha permitido
+  guided: false, // ya se enseñó cómo instalar la extensión
   language: '',
   shutdownWhenDone: false,
   remote: { enabled: false, password: '' }, // la clave del mando a distancia; se cifra como las demás
@@ -47,6 +48,8 @@ export const DEFAULTS = {
 const PUBLIC = ['id', 'url', 'name', 'path', 'category', 'total', 'state', 'error', 'errorCode', 'queue', 'createdAt',
   'finishedAt', 'resumable', 'connections', 'limit', 'referrer', 'checksum', 'verified', 'percent', 'kind', 'scan', 'checkedAt', 'retryAt'];
 const MAX_TRIES = 40; // con esperas de hasta 15 minutos, unas 8 horas sin conexión
+
+export const isExtension = o => /^(moz-extension:\/\/[\da-f-]{36}|chrome-extension:\/\/[a-p]{32})$/.test(o ?? '');
 
 export class Manager {
   items = new Map();
@@ -180,12 +183,12 @@ export class Manager {
     if (o.maxActive != null) s.maxActive = clamp(o.maxActive, 1, 20);
     if (o.retries != null) s.retries = clamp(o.retries, 0, 100);
     if (o.limit != null) { s.limit = clamp(o.limit, 0, 1e12); this.limiter.set(s.limit); }
-    for (const k of ['useCategories', 'shutdownWhenDone', 'checkUpdates']) if (o[k] != null) s[k] = !!o[k];
+    for (const k of ['useCategories', 'shutdownWhenDone', 'checkUpdates', 'guided']) if (o[k] != null) s[k] = !!o[k];
     if (o.ffmpeg != null) s.ffmpeg = String(o.ffmpeg);
     if (o.antivirus != null) s.antivirus = o.antivirus === 'defender' ? 'defender' : '';
     if (o.language != null) s.language = /^[a-z]{2}$/.test(o.language) ? o.language : '';
     if (o.quota) s.quota = { mb: clamp(o.quota.mb, 0, 1e9), hours: clamp(o.quota.hours, 1, 720) };
-    if (o.trusted) s.trusted = o.trusted.filter(t => /^moz-extension:\/\/[\da-f-]{36}$/.test(t)).slice(0, 20);
+    if (o.trusted) s.trusted = o.trusted.filter(isExtension).slice(0, 20);
     if (o.queues) {
       const queues = o.queues.slice(0, 50).map(q => {
         if (![q.start, q.stop].every(t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t))) throw new Error('Hora no válida');

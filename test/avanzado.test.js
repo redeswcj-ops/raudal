@@ -186,15 +186,16 @@ test('Microsoft Defender real: un archivo inofensivo sale limpio y uno que falta
   assert.equal(await scan(f.replaceAll('\\', '/')), 'clean');
   assert.equal(await scan(path.join(dir, 'falta.txt')), 'failed');
 });
-test('Firefox: necesita permiso del usuario una sola vez', async t => {
+for (const [name, origin] of [['Firefox', 'moz-extension://' + crypto.randomUUID()], ['una tienda de Chromium', 'chrome-extension://' + 'abcdefghijklmnop'.repeat(2)]]) test(`Extensión de ${name}: necesita permiso del usuario una sola vez`, async t => {
   const dir = tmp(), a = await serve({ port: 0, data: path.join(dir, 'datos') });
   t.after(async () => { await a.close(); fs.rmSync(dir, { recursive: true, force: true }); });
-  const origin = 'moz-extension://' + crypto.randomUUID();
   const post = (p, body, headers) => fetch(`http://127.0.0.1:${a.port}/api/${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
   const ui = { Cookie: `adm_${a.port}=${a.token}` }, links = () => post('ext/links', { links: ['http://a/b.zip'] }, { Origin: origin });
   assert.equal((await links()).status, 403);
   await post('pair', { allow: true, origin: 'moz-extension://' + crypto.randomUUID() }, ui);
   assert.equal((await links()).status, 403);
   await post('pair', { allow: true, origin }, ui);
+  assert.equal(a.mgr.settings.guided, false);
   assert.equal((await links()).status, 200);
+  assert.equal(a.mgr.settings.guided, true);
 });

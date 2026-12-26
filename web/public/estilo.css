@@ -17,5 +17,5 @@ h2{font-size:clamp(26px,3.4vw,34px);letter-spacing:-.015em;margin:0 0 14px}p{max
 dl{margin:22px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:0 44px}dl div{border-top:1px solid var(--linea);padding:16px 0 20px}dt{font-weight:700}dd{margin:3px 0 0;color:var(--suave)}
 .avisos{padding-left:20px;max-width:66ch}.avisos li{margin-bottom:10px}
 footer{max-width:860px;margin:40px auto 0;padding:22px 20px 40px;border-top:1px solid var(--linea)}
-.nada{text-align:center;padding-top:20vh}.nada h1{margin-top:0}
+main h1{margin-inline:0}.nada{text-align:center;padding-top:20vh}.nada h1{margin:0 auto 18px}.nada p{margin-inline:auto}
 @media(max-width:640px){dl{grid-template-columns:1fr}h1{margin-top:38px}.rio ul{font-size:13px}.rio svg{height:90px}.cauce{padding-inline:14px;background:linear-gradient(#14213d calc(100% - 60px),var(--fondo) 0)}}

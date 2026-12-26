@@ -5,7 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { Manager } from './manager.js';
+import { isExtension, Manager } from './manager.js';
 import { Providers } from './providers/index.js';
 import { probe, via } from './net.js';
 import { Updater } from './update.js';
@@ -15,14 +15,15 @@ import { crawl } from './crawl.js';
 import { isHls } from './hls.js';
 import { categoryOf, isHttp, isLink, nameFromHeaders, nameFromUrl, parseUrls } from './util.js';
 
-export const VERSION = '0.6.0';
+export const VERSION = '0.7.0';
 export const PORT = Number(process.env.ADM_PORT) || 17890;
 // La carpeta y el identificador de /api/ping conservan el nombre anterior: así siguen valiendo los datos guardados.
 export const DATA = process.env.ADM_DATA || (process.platform === 'win32'
   ? path.join(process.env.LOCALAPPDATA, 'AdministradorDeDescargas')
   : path.join(os.homedir(), '.local', 'share', 'administrador-de-descargas'));
-// El navegador fija el Origin; el ID sale de la clave pública de extension/manifest.json.
-const EXTENSION = 'chrome-extension://mkeghaiggmlegoefaaloenlomfkicmma';
+// El navegador fija el Origin. Este ID sale de la clave pública de extension/manifest.json; aquí se añaden también los que asignen las tiendas.
+const EXTENSIONS = ['chrome-extension://mkeghaiggmlegoefaaloenlomfkicmma'];
+const EXTENSION_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'extension');
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/i18n.js': ['i18n.js', 'text/javascript'], '/qr.js': ['qr.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/icon.svg': ['icon.svg', 'image/svg+xml'] };
 
@@ -42,11 +43,12 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
   const updater = new Updater({ version: VERSION, dir: data, settings: mgr.settings, ...updates });
   const remote = new Remote({ mgr, providers, api, ...remoteOptions });
   const clients = new Set();
-  let pairing = null; // Firefox que pide conectarse y espera el permiso del usuario
+  let pairing = null; // extensión que pide conectarse y espera el permiso del usuario
   let grabbing = null;
+  let linked = false; // ¿ha hablado ya la extensión en esta sesión?
   let inbox = []; // enlaces enviados por la extensión, a la espera de que el usuario elija
 
-  const state = () => ({ downloads: mgr.snapshot(), providers: Object.values(providers.state), settings: mgr.publicSettings(), inbox: inbox.length, pairing, quotaUntil: mgr.quotaUntil, warning: mgr.warning, grabbing: grabbing?.progress ?? null, version: VERSION, update: updater.state, remote: remote.state, windows: process.platform === 'win32', sealed: mgr.vault.active, lost: mgr.vault.lost });
+  const state = () => ({ downloads: mgr.snapshot(), providers: Object.values(providers.state), settings: mgr.publicSettings(), inbox: inbox.length, pairing, quotaUntil: mgr.quotaUntil, warning: mgr.warning, linked, extensionDir: EXTENSION_DIR, grabbing: grabbing?.progress ?? null, version: VERSION, update: updater.state, remote: remote.state, windows: process.platform === 'win32', sealed: mgr.vault.active, lost: mgr.vault.lost });
   let last = '';
   const push = () => {
     if (!clients.size) return;
@@ -85,12 +87,13 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
       if (p === '/api/ping') return json(200, { app: 'administrador-de-descargas', version: VERSION });
 
       if (p.startsWith('/api/ext/')) {
-        // Firefox da a cada instalación un origen aleatorio: el usuario lo autoriza una vez desde la aplicación.
-        if (req.method === 'POST' && /^moz-extension:\/\/[\da-f-]{36}$/.test(origin ?? '') && !mgr.settings.trusted.includes(origin)) {
+        // Firefox da a cada instalación un origen aleatorio y cada tienda pone su propio ID: el usuario lo autoriza una vez desde la aplicación.
+        if (req.method === 'POST' && isExtension(origin) && !EXTENSIONS.includes(origin) && !mgr.settings.trusted.includes(origin)) {
           pairing = origin; push();
-          return json(403, { error: 'Permite la conexión de Firefox en la ventana de la aplicación' });
+          return json(403, { error: 'Permite la conexión del navegador en la ventana de la aplicación' });
         }
-        if ((origin !== EXTENSION && !mgr.settings.trusted.includes(origin)) || req.method !== 'POST') return json(403, { error: 'Origen no permitido' });
+        if ((!EXTENSIONS.includes(origin) && !mgr.settings.trusted.includes(origin)) || req.method !== 'POST') return json(403, { error: 'Origen no permitido' });
+        if (!linked) { linked = true; if (!mgr.settings.guided) mgr.setSettings({ guided: true }); push(); }
         return json(200, await ext(p.slice(9), await body(req)));
       }
 
@@ -175,6 +178,7 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
       if (b.allow && pairing && b.origin === pairing) mgr.setSettings({ trusted: [...mgr.settings.trusted, pairing] });
       pairing = null; return;
     }
+    if (root === 'extension') return reveal(EXTENSION_DIR);
     if (root === 'inbox') { const l = inbox; inbox = []; return { links: l }; }
     if (root === 'providers') return providers.act(id, action, b.arg);
     if (root === 'update' && id === 'install') { updater.install(); return; }

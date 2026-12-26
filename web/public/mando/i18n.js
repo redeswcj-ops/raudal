@@ -9,8 +9,13 @@ const EN = {
   'conectar': 'connect', 'sin conexión': 'offline', 'Nada que mostrar aquí.': 'Nothing to show here.', 'Velocidad total: {0}': 'Total speed: {0}',
   'Pega un enlace con «Añadir enlaces» o instala la extensión para capturar las descargas del navegador.': 'Paste a link with “Add links”, or install the extension to capture browser downloads.',
   'El navegador envió {0} enlaces.': 'The browser sent {0} links.', 'Elegir cuáles bajar': 'Choose which to download',
-  'Una extensión de Firefox quiere enviar descargas a esta aplicación. Permítelo solo si acabas de instalarla.': 'A Firefox extension wants to send downloads to this app. Allow it only if you have just installed it.',
+  'Una extensión del navegador quiere enviar descargas a esta aplicación. Permítelo solo si acabas de instalarla.': 'A browser extension wants to send downloads to this app. Allow it only if you have just installed it.',
   'Permitir': 'Allow', 'Rechazar': 'Reject', 'Cuota de {0} agotada. Las descargas siguen el {1}.': '{0} quota used up. Downloads continue on {1}.',
+  // Extensión
+  'Extensión del navegador': 'Browser extension', 'Con la extensión, lo que descargas en el navegador pasa a Raudal. Si Raudal está cerrado, descarga el navegador.': 'With the extension, what you download in the browser goes to Raudal. If Raudal is closed, the browser downloads it.',
+  'Instalar en {0}': 'Install in {0}', 'En Chrome, Edge o Brave, escribe chrome://extensions en la barra de direcciones.': 'In Chrome, Edge or Brave, type chrome://extensions in the address bar.', 'Activa el modo de desarrollador.': 'Turn on developer mode.',
+  'Pulsa «Cargar descomprimida» y elige esta carpeta:': 'Press “Load unpacked” and choose this folder:', 'Abrir la carpeta': 'Open the folder', 'Después, acepta en la página que abre la extensión.': 'Then accept on the page the extension opens.', 'Listo': 'Done',
+  'Extensión conectada.': 'Extension connected.', 'Esperando a que se conecte la extensión.': 'Waiting for the extension to connect.', 'Un navegador pide permiso: cierra este cuadro y pulsa «Permitir».': 'A browser is asking for permission: close this box and press “Allow”.',
   // Estados
   '{0} de {1} ({2} %)': '{0} of {1} ({2}%)', 'Esperando el enlace nuevo: vuelve a pulsar la descarga en tu navegador': 'Waiting for the new link: click the download again in your browser',
   'faltan {0}': '{0} left', '{0} conexión': '{0} connection', '{0} conexiones': '{0} connections', 'Comprobando la suma de verificación': 'Checking the checksum', 'Analizando con el antivirus': 'Scanning with the antivirus',
