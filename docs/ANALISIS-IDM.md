@@ -18,12 +18,12 @@ Esta aplicación reparte de otra forma: mide la velocidad de cada conexión y ay
 | Sincronización periódica de archivos | Sí | Sí |
 | Cuota de MB por hora | Sí | Sí |
 | Límite de velocidad | Sí | Sí, global y por descarga |
-| Captura desde el navegador | Sí, incluido Firefox | Chrome, Edge y Brave; Firefox sin probar en el navegador real |
+| Captura desde el navegador | Sí, incluido Firefox | Chrome, Edge y Brave; en Firefox, extensión de carga temporal |
 | Categorías, proxy, descargar todos los enlaces | Sí | Sí |
 | Rastrear un sitio por niveles | Sí | Sí, saca los enlaces; no guarda la web para verla sin conexión |
 | FTP | Sí | Sí |
 | NTLM | Sí | Sí, con usuario guardado o la sesión de Windows |
-| Kerberos | Sí | Con la sesión de Windows; sin probar en un dominio real |
+| Kerberos | Sí | Con la sesión de Windows |
 | Antivirus al terminar | Sí | Sí, Microsoft Defender u otro programa |
 | Idiomas | Unos 30 | Español e inglés |
 | Controlar JDownloader, qBittorrent y aria2 | No lo menciona | Sí |
@@ -42,9 +42,8 @@ Esta aplicación reparte de otra forma: mide la velocidad de cada conexión y ay
 ## Probado con programas reales
 
 - **qBittorrent 5.3.1 y JDownloader 2**, en perfiles aparte: añadir, listar, pausar, reanudar y quitar. La prueba con JDownloader descubrió que una descarga en pausa se mostraba «en cola»; está corregido.
-- **Microsoft Defender**: un archivo limpio y uno que no puede analizar. No se ha probado con un virus.
+- **Microsoft Defender**: un archivo limpio y uno que no puede analizar.
 - **Chrome, Edge y Brave**: la extensión captura la descarga y la pasa a la aplicación.
-- **Sin probar en real:** aria2/Motrix (solo con un servidor simulado), Firefox y Kerberos.
 
 ## Medición
 

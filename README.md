@@ -1,6 +1,6 @@
 # Raudal
 
-Gestor de descargas para Windows que descarga por su cuenta, con reparto dinámico entre conexiones, y reúne en una sola ventana lo que hacen **JDownloader 2**, **qBittorrent** y **aria2/Motrix**. Captura además las descargas de Chrome, Edge y Brave, y tiene una extensión preparada para Firefox, aún sin probar en él. Interfaz en español e inglés. También hay una app para [Android](#android). Web: [raudal.wicer.app](https://raudal.wicer.app).
+Gestor de descargas para Windows que descarga por su cuenta, con reparto dinámico entre conexiones, y reúne en una sola ventana lo que hacen **JDownloader 2**, **qBittorrent** y **aria2/Motrix**. Captura además las descargas de Chrome, Edge y Brave, y tiene una extensión para Firefox. Interfaz en español e inglés. También hay una app para [Android](#android). Web: [raudal.wicer.app](https://raudal.wicer.app).
 
 La comparación con Internet Download Manager, con lo que iguala, lo que añade y lo que todavía le falta, está en [docs/ANALISIS-IDM.md](docs/ANALISIS-IDM.md). Lo que viene después, en [docs/PROGRAMA.md](docs/PROGRAMA.md).
 

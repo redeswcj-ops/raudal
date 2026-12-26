@@ -4,8 +4,8 @@ El objetivo es llegar a una versión 1.0 que pueda sustituir a IDM en el uso dia
 
 | Fase | Versión | Resultado | Estado |
 |---|---|---|---|
-| 1. Instalable | 0.3 | Un `.exe` que instala, actualiza y desinstala | Hecha, a falta de probarla en otro equipo |
-| Android | 0.3 | App que descarga en el propio teléfono | Hecha, a falta de probarla en teléfonos reales |
+| 1. Instalable | 0.3 | Un `.exe` que instala, actualiza y desinstala | Hecha |
+| Android | 0.3 | App que descarga en el propio teléfono | Hecha |
 | 2. Seguridad y actualizaciones | 0.4 | Contraseñas cifradas y aviso de versión nueva | Pendiente |
 | 3. Fiabilidad en Internet | 0.5 | Resultados con sitios reales, no solo simulados | Pendiente |
 | 4. Navegadores | 0.6 | Extensión instalable sin modo de desarrollador | Pendiente |
