@@ -92,9 +92,9 @@ public final class PruebaMotor {
             Motor m = motor(e, 4, f);
             new Thread(() -> { try { while (e.recibido() < DATOS.length / 3) Thread.sleep(10); } catch (InterruptedException x) { } m.parar(); }).start();
             cierto(!m.bajar(), "no se paró"); long tenia = e.recibido(); cierto(tenia < DATOS.length, "ya había terminado");
-            Thread.sleep(200); servido.set(0); freno = 0;
+            Thread.sleep(200); servido.set(0); freno = 1; // sin freno contaría lo que el sistema guarda en memoria y nadie recibe
             cierto(motor(e, 4, f).bajar(), "no terminó"); completo(f);
-            cierto(servido.get() < DATOS.length - tenia + 3_000_000, "repitió datos: " + servido);
+            cierto(servido.get() < DATOS.length - tenia + 3_000_000, "repitió datos: " + servido); freno = 0;
         });
         caso("no mezcla dos versiones del archivo", () -> {
             File f = nuevo(); Motor.Estado e = new Motor.Estado(base + "/f/x"); freno = 8;
