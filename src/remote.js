@@ -138,7 +138,7 @@ export class Remote {
     // Primero lo que queda por terminar. Los enlaces no se envían: pueden llevar claves.
     return [...all.filter(live), ...all.filter(d => !live(d))].slice(0, MAX_ITEMS).map(d => ({
       k: d.src + ':' + d.id, src: d.src, by: d.by, id: String(d.id), name: String(d.name || host(d.url)).slice(0, 160), state: d.state, total: d.total ?? null, done: d.done ?? 0,
-      percent: d.percent ?? null, speed: Math.round(d.speed || 0), error: d.state === 'error' ? String(d.error || d.note || '').slice(0, 200) : '', code: d.errorCode ?? '',
+      percent: d.percent ?? null, speed: Math.round(d.speed || 0), at: d.retryAt || undefined, error: d.state === 'error' || d.retryAt ? String(d.error || d.note || '').slice(0, 200) : '', code: d.errorCode ?? '',
     }));
   }
 

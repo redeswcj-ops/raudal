@@ -22,10 +22,11 @@ function run(options, signal) {
     e.status = statusOf[code] ?? statusOf.any;
     if (code === 6) e.code = 'ENOTFOUND';
     if (code === 7) e.code = 'ECONNREFUSED';
+    if ([18, 28, 35, 52, 55, 56].includes(code)) e.code = 'lost';
     throw e;
   } };
 }
-const CODES = { 9: 'El servidor FTP no da acceso a esa carpeta', 28: 'El servidor no responde', 60: 'El certificado del servidor no es de confianza', 67: 'El servidor FTP rechazó el usuario o la contraseña', 78: 'El archivo ya no existe en el servidor' };
+const CODES = { 9: 'El servidor FTP no da acceso a esa carpeta. Revisa la dirección y el usuario.', 28: 'El servidor no responde. Comprueba tu conexión a Internet o inténtalo más tarde.', 60: 'El certificado del servidor no es válido, así que no se descarga por seguridad. Comprueba la fecha y la hora del equipo; si están bien, el problema es del sitio.', 67: 'El servidor FTP rechazó el usuario o la contraseña. Revísalos en «Sitios con contraseña».', 78: 'El archivo ya no existe en el servidor. Busca un enlace nuevo en la página de origen.' };
 
 function stream(job, first, statusOf) {
   const r = Readable.from((async function* () {
@@ -111,7 +112,7 @@ export async function negotiate(u, { headers, signal, proxy, timeout = 30000 }) 
     const it = p.stdout[Symbol.asyncIterator]();
     while ((end = buf.indexOf('\r\n\r\n')) < 0) {
       const { value, done } = await it.next();
-      if (done) { await check(); throw new Error('El servidor no respondió'); }
+      if (done) { await check(); throw new Error('El servidor no responde. Comprueba tu conexión a Internet o inténtalo más tarde.'); }
       buf = Buffer.concat([buf, value]);
     }
     const [first, ...lines] = buf.toString('utf8', 0, end).split('\r\n'), h = {};

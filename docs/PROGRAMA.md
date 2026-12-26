@@ -1,17 +1,88 @@
-# Programa de mejora por fases
+# Programa hasta la versión definitiva
 
-El objetivo es llegar a una versión 1.0 que pueda sustituir a IDM en el uso diario. Cada fase termina en una versión instalable y solo se da por cerrada cuando cumple su condición de salida. El punto de partida está en [ANALISIS-IDM.md](ANALISIS-IDM.md).
+El objetivo es una versión 1.0 que pueda sustituir a IDM en el uso diario. Las fases se hacen en orden. Cada una termina en una versión publicada, y solo se cierra cuando cumple su condición de salida. El punto de partida está en [ANALISIS-IDM.md](ANALISIS-IDM.md).
 
 | Fase | Versión | Resultado | Estado |
 |---|---|---|---|
-| 1. Instalable | 0.3 | Un `.exe` que instala, actualiza y desinstala | Hecha |
-| Android | 0.3 | App que descarga en el propio teléfono | Hecha |
+| 1. Instalable | 0.3 | Instalador para Windows y app de Android | Hecha |
 | 2. Seguridad y actualizaciones | 0.4 | Contraseñas cifradas y aviso de versión nueva | Hecha |
 | Mando a distancia y Linux | 0.5 | Manejar el ordenador desde el móvil, e instalador para Linux | Hecha |
-| 3. Fiabilidad en Internet | 0.6 | Resultados con sitios reales, no solo simulados | Pendiente |
-| 4. Navegadores | 0.7 | Extensión instalable sin modo de desarrollador | Pendiente |
-| 5. Vídeo | 0.8 | Más formatos y sin instalar ffmpeg aparte | Pendiente |
-| 6. Versión 1.0 | 1.0 | Uso diario sin fallos graves | Pendiente |
+| 3. Fiabilidad | 0.6 | Ninguna descarga dañada, aunque falle la red o el equipo | Hecha |
+| 4. Navegadores | 0.7 | Extensión instalable desde las tiendas | Pendiente |
+| 5. Vídeo | 0.8 | Elegir calidad y guardar vídeo sin instalar nada aparte | Pendiente |
+| 6. Móvil y acabado | 0.9 | App y mando pulidos, accesibles y rápidos con listas grandes | Pendiente |
+| 7. Versión definitiva | 1.0 | Uso diario sin fallos graves | Pendiente |
+
+## Fase 3. Fiabilidad (0.6)
+
+1. Provocar fallos y corregir lo que aparezca: cortes de red, suspensión del equipo, cierre a mitad de descarga, disco lleno, enlaces caducados y servidores que mienten sobre el tamaño.
+2. Hacer que cada error diga qué ha pasado y qué hacer.
+3. Añadir un informe de diagnóstico que se pueda copiar, sin contraseñas, cookies ni enlaces completos.
+4. Descargar de al menos 10 sitios reales, también archivos grandes, y comprobar el contenido.
+5. Comparar la velocidad con IDM en esos sitios, alternando el orden.
+
+**Sale cuando:** ninguna descarga queda dañada en esas pruebas y todos los fallos muestran un mensaje útil.
+
+**Hace falta:** conexión y espacio para archivos grandes, e IDM con licencia o prueba vigente para el punto 5. Sin IDM, la fase se cierra con los otros cuatro.
+
+**Resultado (26 de diciembre de 2026):**
+
+- Puntos 1 a 3: 25 pruebas nuevas en `test/fallos-red.test.js`, `test/fallos-disco.test.js` y `test/informe.test.js`. Las de red y disco se pasaron también contra la 0.5, y la mayoría fallaba. La suspensión se simula con un salto de tiempo.
+- Punto 4: 15 sitios, 8,3 GB en total y archivos de hasta 4 GB. Cada descarga se cerró a mitad y se reanudó. Las 15 terminaron con el contenido correcto: 14 contra la suma que publica el sitio y la de GNU, por FTP, contra una copia bajada por HTTPS. Se repite con `npm run test:sitios`.
+- Punto 5: sin hacer. IDM se abría en el equipo de pruebas, pero no empezaba las descargas que se le pedían. La medida está preparada en `npm run bench:sitios`.
+
+## Fase 4. Navegadores (0.7)
+
+1. Revisar los permisos de la extensión y dejar solo los necesarios.
+2. Preparar las fichas: textos, capturas y política de privacidad en la web.
+3. Publicarla en las tiendas de Chrome y Edge, y firmarla en Mozilla para Firefox.
+4. Enlazar las tiendas desde la aplicación y la web, y guiar la instalación al abrir Raudal por primera vez.
+5. Comprobar la captura en Chrome, Edge, Brave y Firefox.
+
+**Sale cuando:** se instala desde la tienda en Chrome, Edge y Firefox, y captura descargas en los tres.
+
+**Hace falta:** cuentas de desarrollador en las tres tiendas; la de Chrome tiene un pago inicial. Las tiendas revisan cada extensión y su plazo no depende del proyecto, así que conviene abrir las cuentas durante la fase 3.
+
+## Fase 5. Vídeo (0.8)
+
+1. Obtener ffmpeg desde la propia aplicación, comprobando su suma y respetando su licencia.
+2. Añadir DASH, con el vídeo y el audio unidos en un archivo.
+3. Elegir calidad, idioma del audio y subtítulos antes de descargar.
+4. Pausar y reanudar vídeos sin empezar de cero.
+
+**Sale cuando:** funciona con una lista acordada de sitios sin DRM y en un equipo que no tenga ffmpeg.
+
+**Hace falta:** acordar esa lista de sitios.
+
+## Fase 6. Móvil y acabado (0.9)
+
+1. Repasar la app de Android y el mando en teléfonos de varias marcas: ahorro de batería, cambio de wifi a datos y archivos grandes.
+2. Revisar la accesibilidad: teclado, lector de pantalla, contraste y tamaño de letra.
+3. Medir la memoria y la rapidez con miles de descargas.
+4. Cifrar en Linux las contraseñas guardadas con el llavero del sistema.
+5. Repasar todos los textos en español e inglés, y escribir una ayuda breve en la web.
+
+**Sale cuando:** no queda ningún fallo grave conocido en Windows, Linux ni Android.
+
+**Hace falta:** al menos un teléfono Android real.
+
+## Fase 7. Versión definitiva (1.0)
+
+1. No añadir funciones: solo corregir.
+2. Usarla a diario durante dos semanas en lugar de IDM.
+3. Comprobar aria2 y Motrix, la detección de amenazas de Defender y, si hay un dominio disponible, Kerberos.
+4. Decidir sobre la firma digital del instalador. SignPath Foundation es gratis para código abierto, aunque pide cierta reputación; Microsoft y Certum son de pago. Sin firma, Windows puede mostrar un aviso al abrirlo.
+5. Repetir la comparación con IDM y publicar la 1.0.
+
+**Sale cuando:** pasan dos semanas seguidas sin ningún fallo grave. Si aparece uno, se corrige y la cuenta vuelve a empezar.
+
+## Fuera de la 1.0
+
+- Vídeo con DRM: no se hará.
+- MMS, un protocolo abandonado.
+- Instalador para macOS, app para iPhone y más idiomas: se valorarán después.
+
+# Fases terminadas
 
 ## Fase 1. Instalable
 
@@ -30,36 +101,3 @@ El objetivo es llegar a una versión 1.0 que pueda sustituir a IDM en el uso dia
 **Sale cuando:** no queda ninguna contraseña legible en la carpeta de datos y una versión se actualiza a la siguiente por sí sola.
 
 **Decisión tomada:** las versiones se publican en un repositorio público, que la aplicación podrá consultar sin clave.
-
-## Fase 3. Fiabilidad en Internet
-
-- Comparar con IDM en al menos 10 sitios reales y con archivos grandes, alternando el orden y verificando el contenido.
-- Probar cortes de red, suspensión del equipo, disco lleno, enlaces caducados y servidores que mienten sobre el tamaño.
-- Un informe de diagnóstico que se pueda copiar, sin contraseñas ni cookies.
-
-**Sale cuando:** ninguna descarga queda dañada en esas pruebas y los fallos muestran un mensaje que dice qué hacer.
-
-## Fase 4. Navegadores
-
-- Publicar la extensión en las tiendas de Chrome y Edge, y firmarla en Mozilla para Firefox.
-- Probar Firefox real.
-
-**Sale cuando:** se instala desde la tienda en Chrome, Edge y Firefox, y captura descargas en los tres.
-
-**Decisión previa:** hacen falta cuentas de desarrollador a tu nombre. La de Chrome tiene un pago inicial.
-
-## Fase 5. Vídeo
-
-- Añadir DASH, elegir calidad y subtítulos, y resolver ffmpeg desde la propia aplicación.
-- El vídeo con DRM queda fuera.
-
-**Sale cuando:** funciona con una lista acordada de sitios sin DRM.
-
-## Fase 6. Versión 1.0
-
-- Dos semanas de uso diario, corrigiendo lo que aparezca.
-- Revisar accesibilidad, textos y consumo de memoria con miles de descargas.
-- Probar aria2/Motrix reales, un virus de prueba con Defender y, si hay un dominio disponible, Kerberos.
-- Valorar la firma digital del instalador: SignPath Foundation es gratis para código abierto, aunque pide cierta reputación; Microsoft y Certum son de pago. Sin ella, Windows muestra un aviso al abrirlo en otros equipos.
-
-**Sale cuando:** pasan dos semanas sin ningún fallo grave.

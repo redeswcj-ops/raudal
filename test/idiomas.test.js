@@ -28,7 +28,8 @@ test('la interfaz y los mensajes del servicio están traducidos', () => {
     }
   for (const m of (read('src/providers/qbittorrent.js') + read('src/providers/aria2.js')).matchAll(/[?] '([^']{12,})' : '([^']+)'/g)) for (const k of m.slice(1)) if (!k.endsWith(': ')) keys.add(k);
   // Textos que no nacen dentro de un Error.
-  for (const m of read('src/download.js').matchAll(/(?:CHANGED = |^    [A-Z]+: |return )'([^']{12,})'/gm)) keys.add(m[1]);
+  for (const m of read('src/download.js').matchAll(/(?:^const [A-Z_]+ = |\b[A-Z][A-Z_]+: |return )'([^']{12,})'/gm)) keys.add(m[1]);
+  for (const m of read('src/download.js').matchAll(/return `([^`]{12,})`/g)) { let i = 0; keys.add(m[1].replace(/\$\{[^}]*\}/g, () => `{${i++}}`)); }
   for (const m of /const CODES = .*/.exec(read('src/curl.js'))[0].matchAll(/'([^']+)'/g)) keys.add(m[1]);
   const missing = {};
   for (const [l, d] of Object.entries(DICTIONARIES)) {

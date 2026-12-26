@@ -108,12 +108,13 @@ function describir(d) {
     case 'done': return t('Completada') + ', ' + size(d.total ?? d.done);
     case 'error': return t(d.error || 'Error');
     case 'paused': return t('En pausa') + ', ' + va;
-    default: return t(resto?.quotaUntil && d.src === 'own' ? 'En espera por la cuota de descarga' : 'En cola') + (d.done ? ', ' + va : '');
+    default: return d.at ? `${t(d.error)} ${t('Se reintentará solo a las {0}.', new Date(d.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}` : t(resto?.quotaUntil && d.src === 'own' ? 'En espera por la cuota de descarga' : 'En cola') + (d.done ? ', ' + va : '');
   }
 }
 function botones(d) {
   const b = (texto, accion) => h('button', { textContent: t(texto), onclick: orden1({ do: accion, src: d.src, id: d.id }) }), r = [];
   if (VIVAS.includes(d.state) || d.state === 'queued') r.push(b('Pausar', 'pause'));
+  if (d.at) r.push(b('Reintentar ya', 'resume'));
   if (d.state === 'paused') r.push(b('Reanudar', 'resume'));
   if (d.state === 'error' && d.code !== 'virus') r.push(['checksum', 'changed'].includes(d.code) ? b('Reiniciar', 'restart') : b('Reintentar', 'resume'));
   const quitar = orden1({ do: 'remove', src: d.src, id: d.id }), pregunta = () => d.state === 'done' || d.src !== 'own' ? t('¿Quitar «{0}» de la lista? El archivo no se borra.', d.name) : t('Se cancelará «{0}» y se borrará lo descargado hasta ahora.', d.name);

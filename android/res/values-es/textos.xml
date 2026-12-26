@@ -25,10 +25,14 @@
     <string name="faltan">faltan %1$s</string>
     <string name="conexiones_n">%1$d conexiones</string>
     <string name="error_red">Se perdió la conexión. Pulsa Reanudar para continuar.</string>
-    <string name="error_servidor">El servidor respondió con un error (%1$d).</string>
+    <string name="error_servidor">El enlace no lleva a un archivo que se pueda descargar. Ábrelo en el navegador para comprobarlo.</string>
+    <string name="error_permiso">El enlace caducó o exige iniciar sesión (%1$d). Copia uno nuevo desde la página y añádelo.</string>
+    <string name="error_no_existe">El archivo ya no está en esa dirección (%1$d). Busca un enlace nuevo en la página.</string>
+    <string name="error_pasajero">El servidor tiene un problema o está saturado (%1$d). Pulsa Reanudar más tarde.</string>
+    <string name="error_pagina">Llegó una página web en lugar del archivo: el enlace caducó, pide iniciar sesión o la wifi exige identificarse. Ábrelo en el navegador.</string>
     <string name="error_cambiado">El archivo del servidor ha cambiado. Al reanudar empezará de cero.</string>
-    <string name="error_inseguro">El sitio intentó pasar a una conexión sin cifrar. No se descargó.</string>
-    <string name="error_disco">No se pudo guardar. Comprueba el espacio libre.</string>
+    <string name="error_inseguro">El sitio intentó pasar a una conexión sin cifrar. No se descargó. Busca otro enlace.</string>
+    <string name="error_disco">No se pudo guardar. Libera espacio y pulsa Reanudar.</string>
     <string name="sin_app">No hay ninguna app para abrir este archivo. Lo tienes en Descargas/Raudal.</string>
     <string name="abrir_apk">Para instalarla, ábrela desde la app Archivos, en Descargas/Raudal.</string>
     <string name="conexiones">Conexiones por descarga</string>

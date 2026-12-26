@@ -46,6 +46,7 @@ function describe(d, own) {
     case 'error': return t(d.error || d.note || 'Error');
     case 'paused': return t('En pausa') + ', ' + prog + (own && d.done > 0 && d.resumable === false ? '. ' + t('El servidor no permite reanudar: empezará de nuevo') : '');
     default: {
+      if (d.retryAt) return `${t(d.error)} ${t('Se reintentará solo a las {0}.', new Date(d.retryAt).toLocaleTimeString(lang(), { hour: '2-digit', minute: '2-digit' }))}` + (d.done ? ' ' + prog : '');
       if (!own) return t('En cola') + (d.note ? ', ' + d.note : '') + (d.done ? ', ' + prog : ''); // La cuota y las colas son solo de nuestro motor.
       const q = S.settings.queues?.find(x => x.id === d.queue);
       return (S.quotaUntil ? t('En espera por la cuota de descarga') : !q ? t('En cola') : q.enabled ? t('Cola «{0}», de {1} a {2}', t(q.name), q.start, q.stop) : t('Cola «{0}», con el horario desactivado', t(q.name))) + (d.done ? ', ' + prog : '');
@@ -63,13 +64,23 @@ function actions(d, own) {
   const out = [];
   if (d.state === 'done') out.push(p('Abrir', 'open'), p('Carpeta', 'folder'));
   if (LIVE.includes(d.state)) out.push(p('Pausar', 'pause'));
-  if (d.state === 'queued') out.push(p('Pausar', 'pause'));
+  if (d.state === 'queued') out.push(d.retryAt ? p('Reintentar ya', 'resume') : null, p('Pausar', 'pause'));
   if (d.state === 'paused') out.push(p('Reanudar', 'resume'));
   if (d.state === 'error') if (d.errorCode !== 'virus') out.push(['checksum', 'changed'].includes(d.errorCode) ? p('Reiniciar', 'restart') : p('Reintentar', 'resume'));
   if (['paused', 'error'].includes(d.state) && d.kind === 'http' && d.errorCode !== 'virus') out.push(b('Renovar enlace', () => renew(d)));
+  if (d.state === 'error' || d.retryAt) out.push(b('Copiar informe', () => copyReport(`downloads/${d.id}/report`)));
   out.push(b('Quitar', () => removeDlg(d)));
   return out;
 }
+
+const copyReport = run(async p => {
+  const { text } = await post(p);
+  try { await navigator.clipboard.writeText(text); } catch {
+    dialog('Copiar informe', [field('Selecciona el texto y cópialo', 'text', { rows: 14, value: text, readOnly: true })], 'Aceptar', () => {});
+    return $('dlg').querySelector('textarea').select();
+  }
+  toast(t('Informe copiado. Pégalo donde quieras enviarlo.'));
+});
 
 function render() {
   const all = items(), own = source === 'own', q = $('search').value.trim().toLowerCase();
@@ -95,9 +106,9 @@ function render() {
     }
     r.name.textContent = r.name.title = d.name || d.url;
     r.meta.textContent = describe(d, own);
-    r.meta.classList.toggle('bad', d.state === 'error');
+    r.meta.classList.toggle('bad', d.state === 'error' || !!d.retryAt);
     r.li.classList.toggle('done', d.state === 'done');
-    const sig = d.state + d.errorCode;
+    const sig = d.state + d.errorCode + !!d.retryAt;
     if (r.sig !== sig) { r.sig = sig; r.acts.replaceChildren(...actions(d, own).filter(Boolean)); }
     const pct = d.percent ?? (d.total ? d.done / d.total * 100 : 0);
     r.bar.setAttribute('aria-valuenow', Math.floor(pct));
@@ -126,6 +137,8 @@ function render() {
   $('quota').hidden = !S.quotaUntil || source !== 'own';
   if (S.quotaUntil) $('quota').textContent = t('Cuota de {0} agotada. Las descargas siguen el {1}.', size(S.settings.quota.mb * 1048576), new Date(S.quotaUntil).toLocaleString(lang()));
   $('lost').hidden = !S.lost;
+  $('warning').hidden = !S.warning;
+  if (S.warning) $('warning').textContent = t('No se pudo guardar la lista de descargas: {0}', t(S.warning));
   updateBanner(S.update);
   if ($('remoteState')) $('remoteState').textContent = remoteState();
   if (S.grabbing && $('dlg').open && $('crawl')) $('crawl').textContent = t('{0} páginas revisadas, {1} enlaces', S.grabbing.pages, S.grabbing.links ?? 0);
@@ -254,6 +267,8 @@ function settings() {
     ...prov('jdownloader', 'JDownloader 2', [], 'En JDownloader: Ajustes, Ajustes avanzados, busca «RemoteAPI» y activa «Deprecated Api». Reinicia JDownloader.'),
     ...prov('qbittorrent', 'qBittorrent', [field('Usuario', 'qbittorrent_user', { value: pr.qbittorrent.user, autocomplete: 'off' }), pass('qbittorrent')], 'En qBittorrent: Opciones, Interfaz web, activa el control remoto y define usuario y contraseña.'),
     ...prov('aria2', 'aria2 / Motrix', [pass('aria2')], 'Motrix usa http://127.0.0.1:16800/jsonrpc. La clave está en sus ajustes avanzados.'),
+    h('h3', { textContent: t('Si algo falla') }), h('p', { className: 'hint', textContent: t('El informe explica qué pasó sin incluir enlaces completos, nombres de archivos ni contraseñas.') }),
+    h('p', {}, h('button', { type: 'button', textContent: t('Copiar informe'), onclick: () => copyReport('report') })),
     h('p', {}, h('button', { type: 'button', textContent: t('Cerrar la aplicación y detener las descargas'), onclick: act('quit') })),
   ], 'Guardar', f => post('settings', {
     dir: f.dir.value, useCategories: f.cats.checked, connections: f.connections.value, maxActive: f.maxActive.value, retries: f.retries.value, proxy: f.proxy.value, shutdownWhenDone: f.off.checked,

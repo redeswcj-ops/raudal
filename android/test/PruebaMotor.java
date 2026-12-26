@@ -49,6 +49,7 @@ public final class PruebaMotor {
         base = "http://127.0.0.1:" + s.getAddress().getPort();
         s.createContext("/r", x -> { x.getResponseHeaders().set("Location", "/f/final.bin"); x.sendResponseHeaders(302, -1); x.close(); });
         s.createContext("/no", x -> { x.sendResponseHeaders(404, -1); x.close(); });
+        s.createContext("/pagina", x -> { x.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8"); x.sendResponseHeaders(200, 2); x.getResponseBody().write(new byte[] { 65, 66 }); x.close(); });
         s.createContext("/vacio", x -> { x.sendResponseHeaders(416, -1); x.close(); });
         s.createContext("/web/releases/latest", x -> { x.getResponseHeaders().set("Location", destino); x.sendResponseHeaders(302, -1); x.close(); });
         s.createContext("/f", x -> {
@@ -116,6 +117,10 @@ public final class PruebaMotor {
         caso("sigue redirecciones", () -> { File f = nuevo(); Motor.Estado e = new Motor.Estado(base + "/r"); cierto(motor(e, 4, f).bajar(), "no terminó"); completo(f); igual(e.nombre, "final.bin"); });
         caso("archivo vacío", () -> { File f = nuevo(); cierto(motor(new Motor.Estado(base + "/vacio"), 4, f).bajar(), "no terminó"); igual(f.length(), 0L); });
         caso("avisa de un enlace que no existe", () -> { try { motor(new Motor.Estado(base + "/no"), 4, nuevo()).bajar(); throw new AssertionError("no avisó"); } catch (Motor.Fallo x) { igual(x.codigo, 404); } });
+        caso("no guarda una página web como si fuera el archivo", () -> {
+            try { motor(new Motor.Estado(base + "/pagina/a.zip"), 4, nuevo()).bajar(); throw new AssertionError("no avisó"); } catch (Motor.Fallo x) { igual(x.tipo, Motor.Fallo.Tipo.PAGINA); }
+            File f = nuevo(); cierto(motor(new Motor.Estado(base + "/pagina/indice.html"), 4, f).bajar(), "no guardó una página pedida"); igual(f.length(), 2L);
+        });
         caso("reconoce la última versión publicada", () -> {
             destino = "https://e.test/r/releases/tag/v0.10.2"; igual(Novedad.ultima(base + "/web"), "0.10.2");
             for (String d : new String[] { "https://e.test/login", "https://e.test/releases/tag/v1.2.3-beta", "https://e.test/releases/tag/v1" }) { destino = d; cierto(Novedad.ultima(base + "/web") == null, d); }

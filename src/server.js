@@ -10,11 +10,12 @@ import { Providers } from './providers/index.js';
 import { probe, via } from './net.js';
 import { Updater } from './update.js';
 import { Remote } from './remote.js';
+import { report, watch } from './report.js';
 import { crawl } from './crawl.js';
 import { isHls } from './hls.js';
 import { categoryOf, isHttp, isLink, nameFromHeaders, nameFromUrl, parseUrls } from './util.js';
 
-export const VERSION = '0.5.0';
+export const VERSION = '0.6.0';
 export const PORT = Number(process.env.ADM_PORT) || 17890;
 // La carpeta y el identificador de /api/ping conservan el nombre anterior: así siguen valiendo los datos guardados.
 export const DATA = process.env.ADM_DATA || (process.platform === 'win32'
@@ -45,7 +46,7 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
   let grabbing = null;
   let inbox = []; // enlaces enviados por la extensión, a la espera de que el usuario elija
 
-  const state = () => ({ downloads: mgr.snapshot(), providers: Object.values(providers.state), settings: mgr.publicSettings(), inbox: inbox.length, pairing, quotaUntil: mgr.quotaUntil, grabbing: grabbing?.progress ?? null, version: VERSION, update: updater.state, remote: remote.state, windows: process.platform === 'win32', sealed: mgr.vault.active, lost: mgr.vault.lost });
+  const state = () => ({ downloads: mgr.snapshot(), providers: Object.values(providers.state), settings: mgr.publicSettings(), inbox: inbox.length, pairing, quotaUntil: mgr.quotaUntil, warning: mgr.warning, grabbing: grabbing?.progress ?? null, version: VERSION, update: updater.state, remote: remote.state, windows: process.platform === 'win32', sealed: mgr.vault.active, lost: mgr.vault.lost });
   let last = '';
   const push = () => {
     if (!clients.size) return;
@@ -158,6 +159,7 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
         case 'restart': return mgr.restart(id);
         case 'remove': return mgr.remove(id, b.deleteFile === true);
         case 'update': return mgr.update(id, b);
+        case 'report': return { text: report({ mgr, version: VERSION, item: mgr.get(id) }) };
         case 'await': mgr.awaiting = mgr.awaiting === id ? null : id; return;
         case 'open': case 'folder':
           if (!d.path || (action === 'open' && d.state !== 'done')) throw new Error('El archivo todavía no está listo');
@@ -165,6 +167,7 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
       }
     }
     if (root === 'settings') { mgr.setSettings(b); return providers.refresh(); }
+    if (root === 'report') return { text: report({ mgr, version: VERSION, providers }) };
     if (root === 'probe') return look(b.url, {});
     if (root === 'grab' && id === 'stop') return grabbing?.ac.abort();
     if (root === 'grab') return { links: await grab(b) };
@@ -252,6 +255,8 @@ function reveal(file, select) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  fs.mkdirSync(DATA, { recursive: true });
+  watch(DATA);
   const app = await serve({ onQuit: () => process.exit(0), autoCheck: true });
   console.log(`Raudal en http://127.0.0.1:${app.port}`);
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, async () => { await app.close(); process.exit(0); });

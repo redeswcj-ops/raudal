@@ -94,11 +94,18 @@ export const CATEGORIES = {
 const EXT = new Map(Object.entries(CATEGORIES).flatMap(([c, l]) => l.split(' ').map(e => [e, c])));
 export const categoryOf = name => EXT.get(path.extname(name).slice(1).toLowerCase()) ?? 'Otros';
 
+export const isBusy = e => ['EPERM', 'EACCES', 'EBUSY'].includes(e.code);
 /** Escritura atómica: un corte de luz nunca deja el JSON a medias. */
 export function writeJson(file, data, vault) {
   const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(data, vault?.replacer), { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  const fd = fs.openSync(tmp, 'w', 0o600);
+  try { fs.writeFileSync(fd, JSON.stringify(data, vault?.replacer)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  for (let i = 0; ; i++) {
+    try { return fs.renameSync(tmp, file); } catch (e) { // un antivirus o una copia de seguridad puede tenerlo abierto un instante
+      if (!isBusy(e) || i === 5) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40);
+    }
+  }
 }
 export function readJson(file, fallback, vault) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8'), vault?.reviver); } catch (e) {

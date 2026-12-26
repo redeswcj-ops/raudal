@@ -225,7 +225,8 @@ final class Gestor {
         } else if (x != null && d.fase == Fase.BAJANDO) {
             Motor.Fallo f = x instanceof Motor.Fallo ? (Motor.Fallo) x : new Motor.Fallo(Motor.Fallo.Tipo.RED, 0, "");
             Log.w("Raudal", "Descarga detenida: " + f.tipo + " " + f.codigo);
-            if (f.tipo == Motor.Fallo.Tipo.RED && (!hayRed() || d.reintentos < 5)) {
+            boolean pasajero = f.tipo == Motor.Fallo.Tipo.SERVIDOR && (f.codigo == 408 || f.codigo == 429 || f.codigo >= 500);
+            if ((f.tipo == Motor.Fallo.Tipo.RED && !hayRed()) || ((f.tipo == Motor.Fallo.Tipo.RED || pasajero) && d.reintentos < 5)) {
                 d.reintentos++;
                 d.cuando = System.currentTimeMillis() + 3000L * d.reintentos;
                 d.fase = Fase.COLA;

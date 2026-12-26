@@ -40,7 +40,7 @@ export async function runHls(dl, signal) {
       }
       if (t && duration) d.percent = Math.min(100, +t[1] / 1e4 / duration);
     });
-    p.on('error', e => reject(e.code === 'ENOENT' ? new Error('Para guardar vídeo HLS hace falta instalar ffmpeg') : e));
+    p.on('error', e => reject(e.code === 'ENOENT' ? new Error('Para guardar vídeo HLS hace falta ffmpeg. Instálalo y reintenta la descarga.') : e));
     p.on('close', code => code === 0 ? resolve() : reject(new Error('ffmpeg no pudo guardar el vídeo: ' + (err.trim().split('\n').pop() || code))));
   });
   d.total = (await fs.promises.stat(dl.part)).size;

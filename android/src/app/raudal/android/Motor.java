@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -22,7 +23,7 @@ final class Motor {
     private static final int INTENTOS = 6;
 
     static final class Fallo extends IOException {
-        enum Tipo { RED, SERVIDOR, CAMBIADO, INSEGURO, DISCO }
+        enum Tipo { RED, SERVIDOR, CAMBIADO, INSEGURO, DISCO, PAGINA }
         final Tipo tipo;
         final int codigo;
         Fallo(Tipo tipo, int codigo, String texto) { super(texto); this.tipo = tipo; this.codigo = codigo; }
@@ -181,6 +182,7 @@ final class Motor {
             } else {
                 throw error(codigo);
             }
+            if (codigo < 300 && pagina(c)) throw new Fallo(Fallo.Tipo.PAGINA, codigo, "Página web en lugar del archivo");
             String validador = validador(c);
             boolean mismo = rangos && e.rangos && total == e.total && validador.equals(e.validador);
             if (e.recibido() > 0 && !mismo) {
@@ -199,6 +201,17 @@ final class Motor {
             cerrar(c);
             throw x;
         }
+    }
+
+    private static final Pattern ARCHIVO = Pattern.compile(".*\\.(zip|rar|7z|gz|xz|bz2|tgz|tar|zst|iso|img|exe|msi|apk|deb|rpm|dmg|bin|mp[34]|m4[av]|mkv|webm|avi|mov|flac|wav|ogg|pdf|epub|docx?|xlsx?|pptx?|jpe?g|png|gif|webp)", Pattern.CASE_INSENSITIVE);
+
+    /** Una página en lugar del archivo pedido: enlace caducado, inicio de sesión o portal de la wifi. */
+    private boolean pagina(HttpURLConnection c) throws IOException {
+        String tipo = c.getContentType(), cabecera = c.getHeaderField("Content-Disposition");
+        if (tipo == null || !tipo.toLowerCase(Locale.ROOT).matches("(text/html|application/xhtml).*")) return false;
+        if (cabecera != null && cabecera.toLowerCase(Locale.ROOT).contains("filename")) return false;
+        boolean aMedias = e.rangos && e.recibido() > 0 && e.nombre != null && !e.nombre.matches("(?i).*\\.html?");
+        return aMedias || ARCHIVO.matcher(new URL(e.url).getPath()).matches();
     }
 
     private static IOException error(int codigo) {

@@ -3,10 +3,10 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { Download } from './download.js';
+import { Download, friendly } from './download.js';
 import { Limiter } from './limiter.js';
 import { isHls } from './hls.js';
-import { probe, via } from './net.js';
+import { isTransient, probe, via } from './net.js';
 import { isHttp, isLink, parseChecksum, readJson, safeName, writeJson } from './util.js';
 import { redact, Vault } from './vault.js';
 
@@ -45,7 +45,8 @@ export const DEFAULTS = {
 };
 
 const PUBLIC = ['id', 'url', 'name', 'path', 'category', 'total', 'state', 'error', 'errorCode', 'queue', 'createdAt',
-  'finishedAt', 'resumable', 'connections', 'limit', 'referrer', 'checksum', 'verified', 'percent', 'kind', 'scan', 'checkedAt'];
+  'finishedAt', 'resumable', 'connections', 'limit', 'referrer', 'checksum', 'verified', 'percent', 'kind', 'scan', 'checkedAt', 'retryAt'];
+const MAX_TRIES = 40; // con esperas de hasta 15 minutos, unas 8 horas sin conexión
 
 export class Manager {
   items = new Map();
@@ -81,7 +82,7 @@ export class Manager {
     if (vault.lost) for (const n of ['settings.json', 'downloads.json']) try { fs.copyFileSync(file(n), file(n + '.ilegible')); } catch {}
     if (!vault.legacy) return;
     this.#writeSettings();
-    this.save();
+    this.#flush();
     if (vault.active) for (const n of ['settings.json.corrupto', 'downloads.json.corrupto']) {
       try { fs.writeFileSync(file(n), redact(fs.readFileSync(file(n), 'utf8'))); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     }
@@ -111,10 +112,12 @@ export class Manager {
     x.requeue = false;
     if (x.running) await x.stop();
     if (x.d.state === 'queued') x.d.state = 'paused';
+    if (x.d.retryAt) { delete x.d.retryAt; x.d.error = null; }
     this.save();
   }
   resume(id) {
     const { d } = this.get(id);
+    delete d.retryAt; d.tries = 0;
     if (d.state === 'paused' || d.state === 'error') { d.state = 'queued'; d.error = null; d.now = true; }
     this.save(); this.tick();
   }
@@ -122,7 +125,8 @@ export class Manager {
     const x = this.get(id);
     await x.stop();
     if (x.d.path) await fs.promises.rm(x.part, { force: true });
-    Object.assign(x.d, { segments: null, state: 'queued', error: null, total: null, path: null, verified: false, replace: false, now: true });
+    Object.assign(x.d, { segments: null, state: 'queued', error: null, total: null, path: null, verified: false, replace: false, now: true, tries: 0 });
+    delete x.d.retryAt;
     this.save(); this.tick();
   }
   async remove(id, deleteFile) {
@@ -141,7 +145,8 @@ export class Manager {
     if (o.url) {
       if (!isLink(o.url)) throw new Error('Solo se admiten enlaces HTTP, HTTPS y FTP');
       await x.stop();
-      Object.assign(d, { url: o.url, verify: true, validator: null, state: 'queued', error: null, now: true });
+      Object.assign(d, { url: o.url, verify: true, validator: null, state: 'queued', error: null, now: true, tries: 0 });
+      delete d.retryAt;
       if (o.cookies != null) d.cookies = line(o.cookies);
       if (o.userAgent) d.userAgent = line(o.userAgent);
       if (this.awaiting === id) this.awaiting = null;
@@ -225,24 +230,49 @@ export class Manager {
     return s;
   }
 
+  /** Los fallos pasajeros se reintentan solos, con más espera cada vez. */
+  #retryLater(x) {
+    const { d, failure } = x;
+    if (d.state !== 'error' || !failure || !isTransient(failure) || !this.settings.retries) return;
+    if (d.resumable && x.done > (d.triedAt ?? 0)) d.tries = 0;
+    d.triedAt = x.done;
+    d.tries = (d.tries ?? 0) + 1;
+    // Sin nada descargado puede ser una dirección equivocada; sin reanudación, cada intento repite todo.
+    if (d.tries > (d.resumable && x.done ? MAX_TRIES : 5)) return;
+    d.retryAt = Date.now() + Math.max(failure.retryAfter ?? 0, Math.min(900e3, (this.ctx.retryMs ?? 10e3) * 2 ** Math.min(20, d.tries - 1)));
+    d.state = 'queued';
+  }
+  /** Al despertar el equipo o volver la red no hay que esperar a que venza el plazo. */
+  #wakeUp(all, now) {
+    const slept = this.lastTick && now - this.lastTick > 30e3;
+    this.lastTick = now;
+    if (!all.some(x => x.d.retryAt)) { this.online = null; return; }
+    const online = Object.values(os.networkInterfaces()).flat().some(i => !i.internal && !i.address.startsWith('fe80'));
+    if (slept || (online && this.online === false)) for (const { d } of all) if (d.retryAt) d.retryAt = Math.min(d.retryAt, now + 3000);
+    this.online = online;
+  }
+
   tick(now = new Date()) {
     const { queues } = this.settings, over = this.#overQuota(now);
     const openNow = new Map(queues.map(q => [q.id, inWindow(q, now)]));
     const may = x => !over && (x.d.now || (openNow.get(x.d.queue) ?? true));
     const all = [...this.items.values()];
+    this.#wakeUp(all, +now);
     // Al cerrar el horario, lo programado vuelve a la cola salvo lo que el usuario inició a mano.
     // Por cuota no se corta lo que no se puede reanudar: habría que bajarlo entero otra vez.
     for (const x of all) if (x.running && x.d.state === 'active' && !may(x) && !(over && x.d.resumable !== true)) { x.requeue = true; x.stop(); }
     let slots = this.settings.maxActive - all.filter(x => x.running).length;
     for (const x of all) {
       if (slots <= 0) break;
-      if (x.running || x.d.state !== 'queued' || !may(x)) continue;
+      if (x.running || x.d.state !== 'queued' || x.d.retryAt > now || !may(x)) continue;
       const cap = queues.find(q => q.id === x.d.queue)?.maxActive;
       if (cap && !x.d.now && all.filter(y => y.running && y.d.queue === x.d.queue).length >= cap) continue;
       slots--;
       this.#worked = true;
       x.start().then(() => {
-        if (x.requeue && x.d.state === 'paused') x.d.state = 'queued'; else delete x.d.now;
+        this.#retryLater(x);
+        if (x.requeue && x.d.state === 'paused') x.d.state = 'queued'; else if (x.d.state !== 'queued') delete x.d.now;
+        if (x.d.state === 'done') { delete x.d.tries; delete x.d.triedAt; }
         x.requeue = false;
         this.save();
         if (['done', 'error'].includes(x.d.state)) this.#maybeShutdown();
@@ -291,20 +321,34 @@ export class Manager {
   /** Vuelca a disco los datos ANTES de guardar las posiciones, para no anotar bytes que no llegaron. */
   async checkpoint() {
     const active = [...this.items.values()].filter(x => x.fh);
-    if (!active.length || this.saving) return;
+    if (this.saving || (!active.length && !this.saveFails)) return;
     this.saving = true;
     try {
-      const marks = active.map(x => [x, (x.d.segments ?? []).map(s => ({ start: s.start, pos: s.pos, end: s.end }))]);
-      await Promise.all(active.map(x => x.fh?.datasync().catch(() => {})));
-      this.save(new Map(marks.map(([x, s]) => [x.d.id, s])));
+      await Promise.all(active.map(x => x.sync()));
+      this.#flush();
     } finally { this.saving = false; }
   }
-  save(marks) {
-    writeJson(path.join(this.dataDir, 'usage.json'), this.usage);
-    writeJson(path.join(this.dataDir, 'downloads.json'), [...this.items.values()].map(({ d }) => ({
-      ...d, segments: marks?.get(d.id) ?? d.segments?.map(s => ({ start: s.start, pos: s.pos, end: s.end })),
-    })), this.vault);
+  /** Varias llamadas seguidas (añadir cien enlaces) se guardan de una vez. */
+  save() {
+    if (this.pending) return;
+    this.pending = true;
+    queueMicrotask(() => { this.pending = false; this.#flush(); });
   }
+  /** Un disco lleno o un archivo bloqueado no puede tirar el servicio: se avisa y se vuelve a intentar. */
+  #flush() {
+    try {
+      writeJson(path.join(this.dataDir, 'usage.json'), this.usage);
+      writeJson(path.join(this.dataDir, 'downloads.json'), [...this.items.values()].map(x => ({
+        ...x.d, segments: x.synced ?? (x.d.segments && x.marks()),
+      })), this.vault);
+      this.saveFails = 0;
+    } catch (e) {
+      this.saveFails = (this.saveFails ?? 0) + 1;
+      this.saveError = friendly(e);
+    }
+  }
+  /** Aviso para la interfaz: la lista no se está pudiendo guardar. */
+  get warning() { return this.saveFails > 1 ? this.saveError : null; }
 
   async close() {
     if (this.closed) return;
@@ -314,7 +358,7 @@ export class Manager {
     const active = [...this.items.values()].filter(x => x.running);
     await Promise.all(active.map(x => x.stop()));
     for (const x of active) if (x.d.state === 'paused') x.d.state = 'queued'; // continúan al reabrir
-    this.save();
+    this.#flush();
   }
 }
 

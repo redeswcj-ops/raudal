@@ -37,7 +37,7 @@ Esta aplicación reparte de otra forma: mide la velocidad de cada conexión y ay
 - Firefox: la extensión está preparada, pero Firefox normal solo instala de forma permanente extensiones firmadas por Mozilla, y aún no lo está.
 - MMS, un protocolo ya abandonado que no se ha añadido.
 - Unos 30 idiomas frente a 2.
-- Madurez: lleva muchos años en uso; esto es una versión 0.3.
+- Madurez: lleva muchos años en uso. Lo que queda hasta la 1.0 está en [PROGRAMA.md](PROGRAMA.md).
 
 ## Probado con programas reales
 

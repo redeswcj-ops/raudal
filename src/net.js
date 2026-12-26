@@ -1,5 +1,7 @@
 import http from 'node:http';
 import https from 'node:https';
+import zlib from 'node:zlib';
+import { pipeline } from 'node:stream';
 import { ftpInfo, ftpOpen, isFtp, negotiate } from './curl.js';
 import { type1, type3, parseType2 } from './ntlm.js';
 
@@ -11,6 +13,14 @@ export class HttpError extends Error {
     if (ra > 0) this.retryAfter = Math.min(ra, 300) * 1000;
   }
 }
+
+/** Fallo de la red, no del archivo: merece otro intento. */
+export class LostError extends Error { code = 'lost'; }
+
+const NETWORK = /^(lost|ENOTFOUND|EAI_AGAIN|ENETUNREACH|ENETDOWN|ENETRESET|EHOSTUNREACH|EHOSTDOWN|EADDRNOTAVAIL|ETIMEDOUT|ECONN\w+|EPIPE|EPROTO|HPE_\w+|Z_\w+|ERR_STREAM_PREMATURE_CLOSE)$/;
+export const isNetwork = e => NETWORK.test(e.code ?? '');
+/** ¿Puede arreglarse solo con esperar? */
+export const isTransient = e => isNetwork(e) || e.status === 408 || e.status === 429 || (e.status >= 500 && e.status !== 501 && e.status !== 505);
 
 const agents = new Map();
 function newAgent(protocol, proxy, opts) {
@@ -51,9 +61,21 @@ export async function open(url, { headers = {}, signal, proxy, logins, timeout =
       url = next.href;
       continue;
     }
-    return { res, url: u.href, headers: h };
+    return { res: plain(res, u), url: u.href, headers: h };
   }
-  throw new Error('Demasiadas redirecciones');
+  throw new Error('Demasiadas redirecciones: el enlace no lleva a ningún archivo. Ábrelo en el navegador para comprobarlo.');
+}
+
+const DECODERS = { gzip: 'createGunzip', 'x-gzip': 'createGunzip', deflate: 'createInflate', br: 'createBrotliDecompress', zstd: 'createZstdDecompress' };
+/** Hay servidores que comprimen aunque se les pida que no: se descomprime, salvo si el archivo ya es un comprimido. */
+function plain(res, u) {
+  const make = zlib[DECODERS[res.headers['content-encoding']?.trim().toLowerCase()]];
+  if (!make || res.statusCode >= 300 || /\.(gz|tgz|br|zst|svgz)$/i.test(u.pathname) || /gzip/i.test(res.headers['content-type'] ?? '')
+    || /\.(gz|tgz)["']?\s*(;|$)/i.test(res.headers['content-disposition'] ?? '')) return res;
+  const { 'content-encoding': _, 'content-length': _l, 'content-range': _r, ...headers } = res.headers;
+  const out = pipeline(res, make(), () => {});
+  out.on('error', () => {});
+  return Object.assign(out, { statusCode: 200, headers });
 }
 
 async function request(u, h, signal, proxy, timeout, login) {
@@ -83,7 +105,7 @@ function once(u, headers, signal, proxy, timeout, agent = agentFor(u.protocol, p
     const req = (u.protocol === 'https:' ? https : http).request(u, {
       headers, signal, agent,
     });
-    const t = setTimeout(() => req.destroy(new Error('El servidor no responde')), timeout);
+    const t = setTimeout(() => req.destroy(new LostError('El servidor no responde. Comprueba tu conexión a Internet o inténtalo más tarde.')), timeout);
     req.on('response', res => { clearTimeout(t); res.on('error', () => {}); resolve(res); });
     req.on('error', e => { clearTimeout(t); reject(e); });
     req.end();
@@ -102,7 +124,8 @@ export async function probe(url, opts = {}) {
     return { res: { headers: {}, destroy() {} }, url, headers: opts.headers ?? {}, type: '', ...info };
   }
   let r = await open(url, { ...opts, headers: { ...opts.headers, Range: 'bytes=0-' } });
-  if (r.res.statusCode === 416) { r.res.destroy(); r = await open(url, opts); }
+  // No entiende los rangos, o el archivo está vacío.
+  if ([400, 416, 501].includes(r.res.statusCode)) { r.res.destroy(); r = await open(url, opts); }
   const { res } = r;
   if (res.statusCode !== 200 && res.statusCode !== 206) { res.destroy(); throw new HttpError(res.statusCode, res.headers); }
   return { ...r, ...describe(res) };
@@ -114,6 +137,7 @@ export function describe(res) {
   const etag = res.headers.etag;
   return {
     resumable: !!cr?.total,
+    etag: etag ?? null, modified: res.headers['last-modified'] ?? null,
     total: cr?.total ?? (res.statusCode === 200 && len != null ? +len : null),
     type: (res.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase(),
     // Las ETag débiles no garantizan igualdad byte a byte y no valen para If-Range.

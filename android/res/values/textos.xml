@@ -25,10 +25,14 @@
     <string name="faltan">%1$s left</string>
     <string name="conexiones_n">%1$d connections</string>
     <string name="error_red">The connection was lost. Tap Resume to continue.</string>
-    <string name="error_servidor">The server answered with an error (%1$d).</string>
+    <string name="error_servidor">The link does not lead to a file that can be downloaded. Open it in the browser to check it.</string>
+    <string name="error_permiso">The link expired or requires signing in (%1$d). Copy a new one from the page and add it.</string>
+    <string name="error_no_existe">The file is no longer at that address (%1$d). Look for a new link on the page.</string>
+    <string name="error_pasajero">The server has a problem or is overloaded (%1$d). Tap Resume later.</string>
+    <string name="error_pagina">A web page arrived instead of the file: the link expired, requires signing in, or the Wi-Fi asks you to identify yourself. Open it in the browser.</string>
     <string name="error_cambiado">The file on the server has changed. Resuming will start over.</string>
-    <string name="error_inseguro">The site tried to switch to an unencrypted connection. Nothing was downloaded.</string>
-    <string name="error_disco">Could not save the file. Check your free space.</string>
+    <string name="error_inseguro">The site tried to switch to an unencrypted connection. Nothing was downloaded. Look for another link.</string>
+    <string name="error_disco">Could not save the file. Free up space and tap Resume.</string>
     <string name="sin_app">No app can open this file. It is in Download/Raudal.</string>
     <string name="abrir_apk">To install it, open it from the Files app, in Download/Raudal.</string>
     <string name="conexiones">Connections per download</string>

@@ -231,7 +231,12 @@ public final class Pantalla extends Activity {
 
     private String error(Gestor.Descarga d) {
         switch (Motor.Fallo.Tipo.valueOf(d.error)) {
-            case SERVIDOR: return getString(R.string.error_servidor, d.codigo);
+            case SERVIDOR:
+                if (d.codigo == 401 || d.codigo == 403) return getString(R.string.error_permiso, d.codigo);
+                if (d.codigo == 404 || d.codigo == 410) return getString(R.string.error_no_existe, d.codigo);
+                if (d.codigo == 408 || d.codigo == 429 || d.codigo >= 500) return getString(R.string.error_pasajero, d.codigo);
+                return getString(R.string.error_servidor);
+            case PAGINA: return getString(R.string.error_pagina);
             case CAMBIADO: return getString(R.string.error_cambiado);
             case INSEGURO: return getString(R.string.error_inseguro);
             case DISCO: return getString(R.string.error_disco);

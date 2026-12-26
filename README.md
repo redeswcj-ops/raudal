@@ -118,6 +118,18 @@ Para medir contra IDM, si lo tienes instalado:
 npm run bench:idm
 ```
 
+Para descargar de sitios reales, con un cierre a mitad de cada descarga, y comprobar el contenido con la suma que publica cada uno (baja 1,6 GB, u otros 7 GB con `-- <carpeta> --grandes`):
+
+```powershell
+npm run test:sitios -- D:/pruebas
+```
+
+Y para comparar con IDM en esos sitios:
+
+```powershell
+npm run bench:sitios -- D:/pruebas
+```
+
 Para crear el instalador en `dist/` (en Windows, con Node.js x64) y para probarlo sin tocar una instalación real (en Linux, `npm run instalador:linux` y `npm run test:instalador:linux`):
 
 ```powershell
