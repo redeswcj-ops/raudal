@@ -26,9 +26,11 @@ if (!await alive()) {
   fs.mkdirSync(DATA, { recursive: true });
   const log = fs.openSync(path.join(DATA, 'servicio.log'), 'w');
   const server = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'server.js');
-  spawn(process.execPath, [server], { detached: true, windowsHide: true, stdio: ['ignore', log, log] }).unref();
+  const p = spawn(process.execPath, [server], { detached: true, windowsHide: true, stdio: ['ignore', log, log] });
+  p.unref();
   let ok = false;
-  for (let i = 0; i < 50 && !ok; i++) { await sleep(200); ok = await alive(); }
+  // En Linux el escritorio puede estar pidiendo la contraseña del llavero
+  for (let i = 0; i < (process.platform === 'linux' && p.exitCode === null ? 350 : 50) && !ok; i++) { await sleep(200); ok = await alive(); }
   if (!ok) { console.error(`No se pudo iniciar. Detalle en ${path.join(DATA, 'servicio.log')}`); process.exit(1); }
 }
 

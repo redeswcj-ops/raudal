@@ -18,6 +18,7 @@ quitar() {
   rm -rf "$app"
   if [ "${1:-}" = --borrar-datos ]; then
     rm -rf "$HOME/.local/share/administrador-de-descargas"
+    if command -v secret-tool >/dev/null; then secret-tool clear application raudal 2>/dev/null; fi # la clave que cifraba las contraseñas
     di "Raudal y sus datos se han quitado. Tus descargas siguen en su carpeta." "Raudal and its data were removed. Your downloads are still in their folder."
   else
     di "Raudal se ha quitado. La lista de descargas y los ajustes se conservan en ~/.local/share/administrador-de-descargas" "Raudal was removed. The download list and settings are kept in ~/.local/share/administrador-de-descargas"

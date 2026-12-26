@@ -10,7 +10,7 @@ El objetivo es una versión 1.0 que pueda sustituir a IDM en el uso diario. Las 
 | 3. Fiabilidad | 0.6 | Ninguna descarga dañada, aunque falle la red o el equipo | Hecha |
 | 4. Navegadores | 0.7 | Extensión instalable desde las tiendas | Publicada; faltan las tiendas |
 | 5. Vídeo | 0.8 | Elegir calidad y guardar vídeo sin instalar nada aparte | Hecha |
-| 6. Móvil y acabado | 0.9 | App y mando pulidos, accesibles y rápidos con listas grandes | Pendiente |
+| 6. Móvil y acabado | 0.9 | App y mando pulidos, accesibles y rápidos con listas grandes | Publicada; falta probar en un teléfono real |
 | 7. Versión definitiva | 1.0 | Uso diario sin fallos graves | Pendiente |
 
 ## Fase 3. Fiabilidad (0.6)
@@ -77,6 +77,23 @@ No entran las emisiones en directo, los vídeos con DRM ni los sitios que solo e
 **Sale cuando:** no queda ningún fallo grave conocido en Windows, Linux ni Android.
 
 **Hace falta:** al menos un teléfono Android real.
+
+**Resultado (26 de diciembre de 2026):**
+
+- Punto 1, en el emulador con Android 14: al pasar de wifi a datos la descarga sigue en segundos donde estaba y el archivo sale idéntico; una entrada dañada en la lista ya no se lleva las demás; con la letra al doble no se corta nada; y Ajustes explica cómo evitar que el móvil la detenga para ahorrar batería. Falta repetirlo en un teléfono.
+- Punto 2: la ventana y el mando se manejan con el teclado sin perder el sitio, cada botón dice a qué archivo afecta y ningún texto baja del contraste 4,5:1, en claro ni en oscuro.
+- Punto 3, con 5000 descargas en la lista (`node scripts/muchas.js`):
+
+| | 0.8 | 0.9 |
+|---|---|---|
+| Abrir la ventana | 3,1 s | 0,8 s |
+| Procesador de la ventana, con 4 descargas en curso | 100 % de un núcleo | 4 % |
+| Datos del servicio a la ventana | 4309 KB/s | 4 KB/s |
+| Memoria de JavaScript de la ventana | 23 MB | 4 MB |
+| Pausar todo | no terminaba | 0,05 s |
+
+- Punto 4: con `secret-tool` y un llavero abierto, la clave queda en el llavero. Sin ellos se guarda como antes y Ajustes lo dice.
+- Punto 5: textos revisados y ayuda en `/ayuda`.
 
 ## Fase 7. Versión definitiva (1.0)
 

@@ -24,6 +24,8 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -68,6 +70,7 @@ final class Gestor {
     private final ScheduledExecutorService orden = Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "orden"));
     private final List<Descarga> lista = new ArrayList<>(); // cerrojo: la propia lista
     private int ultimo;
+    private Network usada; // la red con la que se abrieron las conexiones en curso
     volatile Runnable alVaciar; // lo pone el servicio
 
     private Gestor(Context c) {
@@ -175,11 +178,15 @@ final class Gestor {
 
     void planificar() {
         boolean red = hayRed();
+        Network actual = redes.getActiveNetwork();
+        boolean otra = red && usada != null && !usada.equals(actual); // de wifi a datos o al revés
+        if (red) usada = actual;
         int activas = 0;
         List<Descarga> todas = lista();
         for (Descarga d : todas) {
             if (d.motor == null) continue;
-            if (!red && d.fase == Fase.BAJANDO) { d.fase = Fase.COLA; d.motor.parar(); }
+            // Las conexiones siguen atadas a la red anterior y tardarían 20 s en darse por perdidas. Sin rangos habría que empezar de cero: esa se deja acabar.
+            if (d.fase == Fase.BAJANDO && (!red || (otra && d.estado.rangos))) { d.fase = Fase.COLA; d.motor.parar(); }
             activas++;
         }
         long ahora = System.currentTimeMillis();
@@ -364,7 +371,8 @@ final class Gestor {
     private void cargar() {
         try {
             JSONArray a = new JSONArray(new String(archivo.readFully(), StandardCharsets.UTF_8));
-            for (int i = 0; i < a.length(); i++) {
+            boolean malas = false;
+            for (int i = 0; i < a.length(); i++) try {
                 JSONObject o = a.getJSONObject(i);
                 Descarga d = new Descarga();
                 d.id = o.getInt("id");
@@ -385,10 +393,22 @@ final class Gestor {
                 Fase f = Fase.valueOf(o.getString("fase"));
                 d.fase = f == Fase.BAJANDO ? Fase.COLA : f;
                 lista.add(d);
+            } catch (JSONException | IllegalArgumentException x) { // una entrada dañada no se lleva las demás
+                Log.e("Raudal", "Entrada ilegible en la lista", x);
+                malas = true;
             }
+            if (malas) apartar();
         } catch (FileNotFoundException x) { // primera vez
-        } catch (IOException | JSONException | IllegalArgumentException x) {
+        } catch (IOException | JSONException x) {
             Log.e("Raudal", "No se pudo leer la lista", x);
+            apartar();
         }
+    }
+
+    /** Copia la lista dañada: al guardar la siguiente se perdería. */
+    private void apartar() {
+        try {
+            Files.copy(archivo.getBaseFile().toPath(), new File(ctx.getFilesDir(), "descargas.json.corrupto").toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException x) { Log.e("Raudal", "No se pudo apartar", x); }
     }
 }

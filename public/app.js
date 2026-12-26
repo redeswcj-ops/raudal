@@ -18,7 +18,14 @@ async function post(path, body = {}) {
   return j;
 }
 let toastTimer;
-function toast(m) { $('toast').textContent = t(m); $('toast').classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('on'), 4000); }
+const note = $('toast');
+function toast(m) {
+  // Con un cuadro abierto, lo que queda detrás ni se ve bien ni lo leen los lectores de pantalla.
+  const at = $('dlg').open ? $('dlg') : document.body;
+  if (note.parentNode !== at) { note.textContent = ''; at.append(note); }
+  setTimeout(() => { note.textContent = t(m); note.classList.add('on'); }, 30);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => note.classList.remove('on'), 6000);
+}
 const run = f => async (...a) => { try { await f(...a); } catch (e) { toast(e.message); } };
 const act = (path, body) => run(() => post(path, body));
 
@@ -83,18 +90,67 @@ const copyReport = run(async p => {
   toast(t('Informe copiado. Pégalo donde quieras enviarlo.'));
 });
 
+/** Reutiliza los botones entre repintados: si se rehacen, quien usa el teclado pierde su sitio. */
+function buttons(box, list) {
+  const old = new Map([...box.children].map(e => [e.dataset.k, e]));
+  let prev = null;
+  for (const { k, text, note, pressed, title = '', go } of list) {
+    const e = old.get(k) ?? h('button', { 'data-k': k }, h('span'), ' ', h('small'));
+    old.delete(k);
+    set(e.children[0], text); set(e.children[1], String(note));
+    e.setAttribute('aria-pressed', pressed);
+    if (e.title !== title) e.title = title;
+    e.onclick = go;
+    const want = prev ? prev.nextSibling : box.firstChild;
+    if (want !== e) box.insertBefore(e, want);
+    prev = e;
+  }
+  for (const e of old.values()) e.remove();
+}
+const set = (e, text) => { if (e.textContent !== text) e.textContent = text; };
+/** Rellena un aviso solo cuando cambia y lo lee en voz alta. */
+function banner(id, sig, make) {
+  const box = $(id);
+  box.hidden = !sig;
+  sig = sig ? sig + lang() : '';
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  if (!sig) return;
+  if (make) box.replaceChildren(...[make()].flat());
+  say(box.firstChild.textContent);
+}
+
+// Lo que oye quien usa un lector de pantalla. Varios avisos juntos se leen de una vez.
+let saying = [], sayTimer;
+function say(text) {
+  saying.push(text);
+  clearTimeout(sayTimer);
+  sayTimer = setTimeout(() => { $('say').textContent = saying.join('. '); saying = []; }, 300);
+}
+function announce(old, now) {
+  const ended = now.filter(d => ['done', 'error'].includes(d.state) && old.has(d.id) && old.get(d.id).state !== d.state);
+  const done = ended.filter(d => d.state === 'done'), bad = ended.filter(d => d.state === 'error');
+  if (ended.length > 3) return say([done.length && t('{0} descargas completadas', done.length), bad.length && t('{0} descargas con error', bad.length)].filter(Boolean).join(', '));
+  for (const d of done) say(t('Completada: {0}', d.name || d.url));
+  for (const d of bad) say(t('Error en {0}: {1}', d.name || d.url, t(d.error || 'Error')));
+}
+
+const PAGE = 200; // con miles de filas el navegador se atasca: el resto se pide con un botón
+let shown = PAGE, view = '';
 function render() {
   const all = items(), own = source === 'own', q = $('search').value.trim().toLowerCase();
-  $('filters').replaceChildren(...FILTERS.map(([k, label]) => {
-    const n = S.downloads.filter(d => match(d, k)).length;
-    return k.startsWith('c:') && !n && filter !== k ? null : h('button', { 'aria-pressed': own && filter === k, onclick: () => { source = 'own'; filter = k; render(); } }, t(label), h('small', { textContent: n || '' }));
-  }).filter(Boolean));
-  $('sources').replaceChildren(...S.providers.map(p => h('button', {
-    'aria-pressed': source === p.id, title: t(p.error || ''), onclick: () => p.enabled ? (source = p.id, render()) : settings(),
-  }, p.name, h('small', { textContent: !p.enabled ? t('conectar') : p.online ? p.items.length : t('sin conexión') }))));
+  const count = {};
+  for (const d of S.downloads) { const a = LIVE.includes(d.state) ? 'active' : d.state; count[a] = (count[a] ?? 0) + 1; count['c:' + d.category] = (count['c:' + d.category] ?? 0) + 1; }
+  count.all = S.downloads.length;
+  buttons($('filters'), FILTERS.filter(([k]) => !k.startsWith('c:') || count[k] || filter === k).map(([k, label]) => ({ k, text: t(label), note: count[k] || '', pressed: own && filter === k, go: () => { source = 'own'; filter = k; render(); } })));
+  buttons($('sources'), S.providers.map(p => ({ k: p.id, text: p.name, note: !p.enabled ? t('conectar') : p.online ? p.items.length : t('sin conexión'), title: t(p.error || ''), pressed: source === p.id, go: () => p.enabled ? (source = p.id, render()) : settings() })));
 
-  const show = all.filter(d => (!own || match(d, filter)) && (!q || (d.name || d.url || '').toLowerCase().includes(q))).reverse();
-  const seen = new Set();
+  if (view !== source + filter + q) { view = source + filter + q; shown = PAGE; $('list').scrollTop = 0; }
+  const found = all.filter(d => (!own || match(d, filter)) && (!q || (d.name || d.url || '').toLowerCase().includes(q))).reverse(), show = found.slice(0, shown);
+  $('more').hidden = found.length <= shown;
+  set($('moreText'), t('Se muestran {0} de {1}.', show.length, found.length));
+  const seen = new Set(), around = lang() + S.quotaUntil + JSON.stringify(S.settings.queues);
+  const focused = document.activeElement?.closest?.('li.row'), place = focused ? [...$('list').children].indexOf(focused) : -1;
   let prev = null;
   for (const d of show) {
     const key = source + d.id;
@@ -105,45 +161,60 @@ function render() {
       r.li.append(r.name, r.acts, r.meta, r.bar);
       rows.set(key, r);
     }
-    r.name.textContent = r.name.title = d.name || d.url;
-    r.meta.textContent = describe(d, own);
-    r.meta.classList.toggle('bad', d.state === 'error' || !!d.retryAt);
-    r.li.classList.toggle('done', d.state === 'done');
-    const sig = d.state + d.errorCode + !!d.retryAt;
-    if (r.sig !== sig) { r.sig = sig; r.acts.replaceChildren(...actions(d, own).filter(Boolean)); }
-    const pct = d.percent ?? (d.total ? d.done / d.total * 100 : 0);
-    r.bar.setAttribute('aria-valuenow', Math.floor(pct));
-    r.bar.replaceChildren(...(d.segments?.length ? d.segments : [[0, pct / 100, 1, 0]]).map(([a, b, , live]) => h('i', { className: live ? 'live' : '', style: `left:${a * 100}%;width:${(b - a) * 100}%` })));
+    if (r.d !== d || r.around !== around) { Object.assign(r, { d, around }); paint(r, d, own); }
     const want = prev ? prev.nextSibling : $('list').firstChild;
     if (want !== r.li) $('list').insertBefore(r.li, want);
     prev = r.li;
   }
   for (const [k, r] of rows) if (!seen.has(k)) { r.li.remove(); rows.delete(k); }
+  // Al quitar la fila en la que estaba el teclado, sigue en la que ocupa su lugar.
+  if (focused && !focused.isConnected) ($('list').children[Math.min(place, $('list').children.length - 1)]?.querySelector('button') ?? $('add')).focus();
 
   const prov = S.providers.find(p => p.id === source);
-  $('empty').textContent = show.length ? '' : prov && !prov.online ? `${prov.name}: ${t(prov.error ?? 'sin conexión')}` : S.downloads.length || !own ? t('Nada que mostrar aquí.') : t('Pega un enlace con «Añadir enlaces» o instala la extensión para capturar las descargas del navegador.');
-  const speed = [...S.downloads, ...S.providers.flatMap(p => p.items)].reduce((n, d) => n + (d.state === 'active' ? d.speed : 0), 0);
-  $('total').textContent = t('Velocidad total: {0}', size(speed) + '/s');
+  set($('empty'), show.length ? '' : prov && !prov.online ? `${prov.name}: ${t(prov.error ?? 'sin conexión')}` : S.downloads.length || !own ? t('Nada que mostrar aquí.') : t('Pega un enlace con «Añadir enlaces» o instala la extensión para capturar las descargas del navegador.'));
+  let speed = 0;
+  for (const list of [S.downloads, ...S.providers.map(p => p.items)]) for (const d of list) if (d.state === 'active') speed += d.speed;
+  set($('total'), t('Velocidad total: {0}', size(speed) + '/s'));
   document.title = speed > 0 ? `${size(speed)}/s, Raudal` : 'Raudal';
   if (document.activeElement !== $('limit')) $('limit').value = (S.settings.limit ?? 0) / 1024;
-  $('inbox').hidden = !S.inbox;
-  if (S.inbox) $('inbox').replaceChildren(t('El navegador envió {0} enlaces.', S.inbox), h('button', { textContent: t('Elegir cuáles bajar'), onclick: run(async () => pick((await post('inbox')).links)) }));
-  $('pair').hidden = !S.pairing;
-  if (S.pairing && $('pair').dataset.origin !== S.pairing) {
+  banner('inbox', S.inbox && String(S.inbox), () => [h('span', { textContent: t('El navegador envió {0} enlaces.', S.inbox) }), h('button', { textContent: t('Elegir cuáles bajar'), onclick: run(async () => pick((await post('inbox')).links)) })]);
+  banner('pair', S.pairing, () => {
     const answer = allow => act('pair', { allow, origin: S.pairing });
-    $('pair').replaceChildren(t('Una extensión del navegador quiere enviar descargas a esta aplicación. Permítelo solo si acabas de instalarla.'),
-      h('span', { className: 'acts' }, h('button', { textContent: t('Permitir'), onclick: answer(true) }), h('button', { textContent: t('Rechazar'), onclick: answer(false) })));
-  }
-  $('pair').dataset.origin = S.pairing ?? '';
-  $('quota').hidden = !S.quotaUntil || source !== 'own';
-  if (S.quotaUntil) $('quota').textContent = t('Cuota de {0} agotada. Las descargas siguen el {1}.', size(S.settings.quota.mb * 1048576), new Date(S.quotaUntil).toLocaleString(lang()));
-  $('lost').hidden = !S.lost;
-  $('warning').hidden = !S.warning;
-  if (S.warning) $('warning').textContent = t('No se pudo guardar la lista de descargas: {0}', t(S.warning));
+    return [h('span', { textContent: t('Una extensión del navegador quiere enviar descargas a esta aplicación. Permítelo solo si acabas de instalarla.') }),
+      h('span', { className: 'acts' }, h('button', { textContent: t('Permitir'), onclick: answer(true) }), h('button', { textContent: t('Rechazar'), onclick: answer(false) }))];
+  });
+  banner('quota', source === 'own' && S.quotaUntil && String(S.quotaUntil), () => t('Cuota de {0} agotada. Las descargas siguen el {1}.', size(S.settings.quota.mb * 1048576), new Date(S.quotaUntil).toLocaleString(lang())));
+  banner('lost', S.lost && 'sí');
+  banner('warning', S.warning, () => t('No se pudo guardar la lista de descargas: {0}', t(S.warning)));
   updateBanner(S.update);
-  if ($('linked')) $('linked').textContent = linkedText();
-  if ($('remoteState')) $('remoteState').textContent = remoteState();
-  if (S.grabbing && $('dlg').open && $('crawl')) $('crawl').textContent = t('{0} páginas revisadas, {1} enlaces', S.grabbing.pages, S.grabbing.links ?? 0);
+  if ($('linked')) set($('linked'), linkedText());
+  if ($('remoteState')) set($('remoteState'), remoteState());
+  if (S.grabbing && $('dlg').open && $('crawl')) set($('crawl'), t('{0} páginas revisadas, {1} enlaces', S.grabbing.pages, S.grabbing.links ?? 0));
+}
+function paint(r, d, own) {
+  const name = d.name || d.url || '';
+  set(r.name, name);
+  if (r.name.title !== name) r.name.title = name;
+  set(r.meta, describe(d, own));
+  r.meta.classList.toggle('bad', d.state === 'error' || !!d.retryAt);
+  r.li.classList.toggle('done', d.state === 'done');
+  const sig = d.state + d.errorCode + !!d.retryAt + lang();
+  if (r.sig !== sig) {
+    r.sig = sig;
+    const had = r.acts.contains(document.activeElement);
+    r.acts.replaceChildren(...actions(d, own).filter(Boolean));
+    if (had) r.acts.firstChild?.focus(); // «Pausar» pasa a ser «Reanudar» sin sacar de la fila a quien usa el teclado
+    r.label = null;
+  }
+  if (r.label !== name) { r.label = name; for (const b of r.acts.children) b.setAttribute('aria-label', `${b.textContent}: ${name}`); r.bar.setAttribute('aria-label', name); }
+  const pct = d.percent ?? (d.total ? d.done / d.total * 100 : null);
+  if (pct == null) r.bar.removeAttribute('aria-valuenow'); else r.bar.setAttribute('aria-valuenow', Math.floor(pct));
+  const segs = d.state === 'done' ? [] : d.segments?.length ? d.segments : [[0, (pct ?? 0) / 100, 1, 0]];
+  while (r.bar.children.length > segs.length) r.bar.lastChild.remove();
+  segs.forEach(([a, b, , live], i) => {
+    const e = r.bar.children[i] ?? r.bar.appendChild(h('i'));
+    e.className = live ? 'live' : ''; e.style.left = a * 100 + '%'; e.style.width = (b - a) * 100 + '%';
+  });
 }
 
 function updateBanner(u) {
@@ -151,22 +222,30 @@ function updateBanner(u) {
   box.hidden = !u;
   if (!u || box.dataset.sig === sig) return;
   box.dataset.sig = sig;
+  const had = box.contains(document.activeElement);
   const text = u.status === 'downloading' ? t('Bajando Raudal {0}: {1} %', u.version, u.percent)
     : u.status === 'installing' ? t('Instalando Raudal {0}. La ventana se recarga al terminar y las descargas siguen donde estaban.', u.version)
     : u.error ? t('No se pudo actualizar: {0}', t(u.error)) : t('Hay una versión nueva: Raudal {0}.', u.version);
+  if (box.dataset.said !== u.status + u.error) { box.dataset.said = u.status + u.error; say(text); } // el porcentaje no se lee cada vez
   box.replaceChildren(text, u.status ? '' : h('span', { className: 'acts' }, h('a', { href: u.page, target: '_blank', rel: 'noreferrer', textContent: t('Ver los cambios') }),
     u.installable ? h('button', { textContent: t(u.error ? 'Reintentar' : 'Actualizar'), onclick: act('update/install') }) : null));
+  if (had) (box.querySelector('button') ?? $('add')).focus();
 }
 
 // Diálogos
 function dialog(title, body, okText, onOk, onCancel) {
-  const form = h('form', { method: 'dialog' }, h('h2', { textContent: t(title) }), ...body.filter(x => x != null),
+  const form = h('form', { method: 'dialog' }, h('h2', { id: 'dlgTitle', textContent: t(title) }), ...body.filter(x => x != null), h('p', { className: 'fail', role: 'alert' }),
     h('div', { className: 'end' }, h('button', { type: 'button', textContent: t('Cancelar'), onclick: () => $('dlg').close() }), h('button', { className: 'primary', textContent: t(okText) })));
-  const ok = form.querySelector('.primary');
-  form.onsubmit = async e => { e.preventDefault(); ok.disabled = true; try { if (await onOk(form.elements) !== false) $('dlg').close(); } catch (x) { toast(x.message); } ok.disabled = false; };
+  const ok = form.querySelector('.primary'), fail = form.querySelector('.fail');
+  form.onsubmit = async e => {
+    e.preventDefault(); ok.disabled = true; fail.textContent = '';
+    try { if (await onOk(form.elements) !== false) $('dlg').close(); } catch (x) { fail.textContent = t(x.message); }
+    ok.disabled = false;
+    if (fail.textContent) ok.focus(); // al desactivarlo perdió el foco
+  };
   $('dlg').onclose = onCancel ?? null;
   $('dlg').replaceChildren(form);
-  if (!$('dlg').open) $('dlg').showModal();
+  if (!$('dlg').open) $('dlg').showModal(); else form.querySelector('input,select,textarea,button').focus();
 }
 const field = (label, name, props = {}, hint) => h('label', { className: 'field' }, h('span', { textContent: t(label) }), h(props.rows ? 'textarea' : 'input', { name, ...props }), hint ? h('p', { className: 'hint', textContent: t(hint) }) : null);
 const check = (label, name, checked) => h('label', { className: 'check' }, h('input', { type: 'checkbox', name, checked }), t(label));
@@ -232,7 +311,7 @@ function pick(links) {
   const labels = boxes.map(({ l, box }) => h('label', { title: l.url }, box, l.name === 'descarga' ? l.url : l.name));
   dialog(t('{0} enlaces encontrados', links.length), [
     h('div', {}, ...cats.map(c => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: c !== 'Otros', onchange: e => boxes.forEach(b => { if (b.l.category === c) b.box.checked = e.target.checked; }) }), `${t(c)} (${links.filter(l => l.category === c).length})`))),
-    h('div', { className: 'links' }, ...labels),
+    h('div', { className: 'links', role: 'group', 'aria-label': t('Enlaces') }, ...labels),
   ], 'Descargar elegidos', async () => {
     const urls = boxes.filter(b => b.box.checked).map(b => b.l.url);
     if (!urls.length) throw new Error('Marca al menos un enlace');
@@ -305,7 +384,7 @@ function settings() {
     h('div', { className: 'two' }, field('Máximo (MB)', 'quotaMb', { type: 'number', min: 0, value: s.quota.mb }, '0 = sin límite'), field('Cada (horas)', 'quotaHours', { type: 'number', min: 1, max: 720, value: s.quota.hours })),
     h('h3', { textContent: t('Colas con horario') }), queues.box,
     h('button', { type: 'button', textContent: t('Añadir cola'), onclick: () => queues.add({ name: '', enabled: true, start: '01:00', stop: '07:00', days: [0, 1, 2, 3, 4, 5, 6], maxActive: 0, syncHours: 0 }) }),
-    h('h3', { textContent: t('Sitios con contraseña') }), h('p', { className: 'hint', textContent: S.sealed ? t('Las contraseñas se guardan cifradas con tu cuenta de Windows y solo se envían al servidor indicado.') : t('Las contraseñas se guardan sin cifrar en este equipo y solo se envían al servidor indicado.') }), logins.box,
+    h('h3', { textContent: t('Sitios con contraseña') }), h('p', { className: 'hint', textContent: S.sealed ? S.windows ? t('Las contraseñas se guardan cifradas con tu cuenta de Windows y solo se envían al servidor indicado.') : t('Las contraseñas se guardan cifradas con el llavero de tu sesión y solo se envían al servidor indicado.') : t('Las contraseñas se guardan sin cifrar en este equipo y solo se envían al servidor indicado.') }), logins.box,
     h('button', { type: 'button', textContent: t('Añadir sitio'), onclick: () => logins.add({ host: '', type: 'basic', user: '' }) }),
     check('Apagar el equipo al terminar todas las descargas (solo la próxima vez)', 'off', s.shutdownWhenDone),
     ...prov('jdownloader', 'JDownloader 2', [], 'En JDownloader: Ajustes, Ajustes avanzados, busca «RemoteAPI» y activa «Deprecated Api». Reinicia JDownloader.'),
@@ -336,9 +415,9 @@ const val = (box, name) => box.querySelector(`[name=${name}]`);
 function queueCard(q) {
   const day = i => new Date(2023, 0, 1 + i).toLocaleDateString(lang(), { weekday: 'short' }); // 1-1-2023 fue domingo
   const days = [1, 2, 3, 4, 5, 6, 0].map(i => [i, h('input', { type: 'checkbox', checked: q.days.includes(i) })]);
-  const box = h('fieldset', {}, field('Nombre', 'q_name', { value: t(q.name), required: true, maxLength: 60 }), check('Usar este horario', 'q_on', q.enabled),
+  const box = h('fieldset', { 'aria-label': t('Cola') }, field('Nombre', 'q_name', { value: t(q.name), required: true, maxLength: 60 }), check('Usar este horario', 'q_on', q.enabled),
     h('div', { className: 'two' }, field('Empieza', 'q_start', { type: 'time', value: q.start, required: true }), field('Termina', 'q_stop', { type: 'time', value: q.stop, required: true })),
-    h('div', { className: 'check' }, ...days.map(([i, c]) => h('label', {}, c, ' ' + day(i)))),
+    h('div', { className: 'check', role: 'group', 'aria-label': t('Días') }, ...days.map(([i, c]) => h('label', {}, c, ' ' + day(i)))),
     h('div', { className: 'two' }, field('Descargas simultáneas en esta cola', 'q_max', { type: 'number', min: 0, max: 20, value: q.maxActive }, '0 = las generales'),
       field('Buscar versiones nuevas cada (horas)', 'q_sync', { type: 'number', min: 0, max: 8760, value: q.syncHours }, '0 = nunca. Vuelve a bajar los archivos que cambien.')));
   return { box, read: () => ({ id: q.id, name: val(box, 'q_name').value === t(q.name) ? q.name : val(box, 'q_name').value, enabled: val(box, 'q_on').checked, start: val(box, 'q_start').value, stop: val(box, 'q_stop').value,
@@ -346,7 +425,7 @@ function queueCard(q) {
 }
 function loginCard(l) {
   const secret = h('div', { className: 'two' }, field('Usuario', 'l_user', { value: l.user, autocomplete: 'off' }), field('Contraseña', 'l_pw', { type: 'password', autocomplete: 'off', placeholder: l.hasPassword ? t('Guardada; escribe para cambiarla') : '' }));
-  const box = h('fieldset', {}, h('div', { className: 'two' }, field('Servidor', 'l_host', { value: l.host, required: true, placeholder: 'ftp.ejemplo.com' }),
+  const box = h('fieldset', { 'aria-label': t('Sitio con contraseña') }, h('div', { className: 'two' }, field('Servidor', 'l_host', { value: l.host, required: true, placeholder: 'ftp.ejemplo.com' }),
     select('Tipo', 'l_type', [['basic', 'Usuario y contraseña (web o FTP)'], ['ntlm', 'NTLM (DOMINIO\\usuario)'], ['windows', 'Mi sesión de Windows']], l.type)), secret);
   const type = val(box, 'l_type');
   (type.onchange = () => { secret.hidden = type.value === 'windows'; })();
@@ -376,11 +455,21 @@ $('grab').onclick = grabDlg;
 $('pauseAll').onclick = act('downloads/all/pause'); $('resumeAll').onclick = act('downloads/all/resume'); $('clear').onclick = act('downloads/all/clear');
 $('limit').onchange = run(() => post('settings', { limit: $('limit').value * 1024 }));
 $('search').oninput = render;
+$('moreBtn').onclick = () => { const first = shown; shown += PAGE; render(); $('list').children[first]?.querySelector('button')?.focus(); };
+$('dlg').addEventListener('close', () => document.body.append(note));
 const LINK = /(https?|ftp(s|es)?):\/\//i;
 addEventListener('paste', e => { if ($('dlg').open || /INPUT|TEXTAREA/.test(e.target.tagName)) return; const s = e.clipboardData.getData('text'); if (LINK.test(s)) add(s); });
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); const s = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text'); if (LINK.test(s)) add(s); });
 
 const es = new EventSource('/api/events');
-es.onmessage = e => { const v = S.version; S = JSON.parse(e.data); if (v && v !== S.version) return location.reload(); if (setLang(S.settings.language)) { for (const r of rows.values()) r.sig = null; } $('offline').hidden = true; render(); if (!v && !S.settings.guided && !$('dlg').open) extension(); };
-es.onerror = () => { $('offline').hidden = false; };
+let byId = new Map();
+/** El primer mensaje trae la lista entera; los siguientes, solo lo que cambió. */
+function receive({ downloads, changes = [], gone = [], ...rest }) {
+  if (downloads) { const old = byId; byId = new Map(downloads.map(d => [d.id, d])); announce(old, downloads); }
+  if (changes.length) { announce(byId, changes); for (const d of changes) byId.set(d.id, d); }
+  for (const id of gone) byId.delete(id);
+  S = { ...S, ...rest, downloads: downloads || changes.length || gone.length ? [...byId.values()] : S.downloads };
+}
+es.onmessage = e => { const v = S.version; receive(JSON.parse(e.data)); if (v && v !== S.version) return location.reload(); setLang(S.settings.language); $('offline').hidden = true; render(); if (!v && !S.settings.guided && !$('dlg').open) extension(); };
+es.onerror = () => { if ($('offline').hidden) say($('offline').textContent); $('offline').hidden = false; };

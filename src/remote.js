@@ -132,11 +132,11 @@ export class Remote {
   }
 
   #items() {
-    const own = this.mgr.snapshot().reverse().map(d => ({ src: 'own', ...d }));
+    const own = [...this.mgr.items.values()].reverse().map(x => ({ x, state: x.d.state }));
     const other = Object.values(this.providers.state).flatMap(p => p.items.map(d => ({ src: p.id, by: p.name, ...d })));
     const all = [...own, ...other], live = d => d.state !== 'done';
     // Primero lo que queda por terminar. Los enlaces no se envían: pueden llevar claves.
-    return [...all.filter(live), ...all.filter(d => !live(d))].slice(0, MAX_ITEMS).map(d => ({
+    return [...all.filter(live), ...all.filter(d => !live(d))].slice(0, MAX_ITEMS).map(d => d.x ? { src: 'own', ...this.mgr.snapshot([d.x])[0] } : d).map(d => ({
       k: d.src + ':' + d.id, src: d.src, by: d.by, id: String(d.id), name: String(d.name || host(d.url)).slice(0, 160), state: d.state, total: d.total ?? null, done: d.done ?? 0,
       percent: d.percent ?? null, speed: Math.round(d.speed || 0), at: d.retryAt || undefined, error: d.state === 'error' || d.retryAt ? String(d.error || d.note || '').slice(0, 200) : '', code: d.errorCode ?? '',
     }));

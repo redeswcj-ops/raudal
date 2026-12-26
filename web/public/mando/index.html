@@ -16,9 +16,9 @@
   <form id="pegar"><label for="enlace">O pega aquí el enlace que muestra el PC</label><input id="enlace" autocomplete="off" autocapitalize="off" spellcheck="false" required><p id="mal" class="mal" role="alert"></p><button class="fuerte">Vincular</button></form>
 </main>
 <main id="mando" hidden>
-  <p id="aviso" class="aviso" hidden></p>
+  <p id="aviso" class="aviso" role="status"></p>
   <div class="todo"><button id="pausar">Pausar todo</button><button id="reanudar">Reanudar todo</button></div>
-  <ul id="lista"></ul>
+  <ul id="lista" role="list" aria-label="Descargas"></ul>
   <p id="vacia" class="suave"></p>
   <button id="desvincular" class="enlace">Desvincular este móvil</button>
 </main>

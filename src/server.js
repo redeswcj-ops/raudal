@@ -16,7 +16,7 @@ import { isVideo } from './manifest.js';
 import { lookVideo, videoName } from './video.js';
 import { categoryOf, isHttp, isLink, nameFromHeaders, nameFromUrl, parseUrls } from './util.js';
 
-export const VERSION = '0.8.0';
+export const VERSION = '0.9.0';
 export const PORT = Number(process.env.ADM_PORT) || 17890;
 // La carpeta y el identificador de /api/ping conservan el nombre anterior: así siguen valiendo los datos guardados.
 export const DATA = process.env.ADM_DATA || (process.platform === 'win32'
@@ -49,14 +49,18 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
   let linked = false; // ¿ha hablado ya la extensión en esta sesión?
   let inbox = []; // enlaces enviados por la extensión, a la espera de que el usuario elija
 
-  const state = () => ({ downloads: mgr.snapshot(), providers: Object.values(providers.state), settings: mgr.publicSettings(), inbox: inbox.length, pairing, quotaUntil: mgr.quotaUntil, warning: mgr.warning, linked, extensionDir: EXTENSION_DIR, grabbing: grabbing?.progress ?? null, version: VERSION, update: updater.state, remote: remote.state, windows: process.platform === 'win32', sealed: mgr.vault.active, lost: mgr.vault.lost });
-  let last = '';
+  const rest = () => ({ providers: Object.values(providers.state), settings: mgr.publicSettings(), inbox: inbox.length, pairing, quotaUntil: mgr.quotaUntil ?? null, warning: mgr.warning, linked, extensionDir: EXTENSION_DIR, grabbing: grabbing?.progress ?? null, version: VERSION, update: updater.state, remote: remote.state, windows: process.platform === 'win32', sealed: mgr.vault.active, lost: mgr.vault.lost });
+  // Cada ventana recibe la foto completa al conectarse y, después, solo lo que cambia.
+  let seen = new Map(), sent = {};
   const push = () => {
-    if (!clients.size) return;
-    const s = JSON.stringify(state());
-    if (s === last) return;
-    last = s;
-    for (const c of clients) c.write(`data: ${s}\n\n`);
+    if (!clients.size) { if (seen.size) seen = new Map(); return; }
+    const msg = {}, { list, gone } = mgr.changes(seen);
+    for (const [k, v] of Object.entries(rest())) { const s = JSON.stringify(v) ?? 'null'; if (s !== sent[k]) { sent[k] = s; msg[k] = v ?? null; } }
+    if (list.length) msg.changes = list;
+    if (gone.length) msg.gone = gone;
+    if (!Object.keys(msg).length) return;
+    const s = `data: ${JSON.stringify(msg)}\n\n`;
+    for (const c of clients) c.write(s);
   };
   const t1 = setInterval(push, 500);
   const t2 = setInterval(() => { if (clients.size || remote.phones) providers.refresh(); }, 3000);
@@ -118,7 +122,8 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
       }
       if (req.method === 'GET' && p === '/api/events') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
-        res.write(`data: ${JSON.stringify(state())}\n\n`);
+        if (clients.size) push(); else { seen = new Map(); mgr.changes(seen); sent = {}; }
+        res.write(`data: ${JSON.stringify({ downloads: mgr.snapshot(), ...rest() })}\n\n`);
         clients.add(res);
         req.on('close', () => clients.delete(res));
         providers.refresh();
@@ -127,7 +132,7 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
       if (req.method !== 'POST') return json(404, { error: 'No existe' });
       const out = await api(p.slice(5).split('/').map(decodeURIComponent), await body(req));
       json(200, out ?? { ok: true });
-      last = ''; push();
+      push();
       if (p === '/api/quit') { await close(); onQuit(); }
     } catch (e) {
       if (!res.headersSent) json(400, { error: e.message }); else res.end();
@@ -144,17 +149,19 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
       }
       const one = urls.length === 1;
       if (!one && b.checksum) throw new Error('La suma de verificación solo vale para un enlace');
-      for (const u of urls) mgr.add({ ...b, url: u, name: one ? b.name : '' });
+      await mgr.batch(() => { for (const u of urls) mgr.add({ ...b, url: u, name: one ? b.name : '' }); });
       return { added: urls.length };
     }
     if (root === 'downloads') {
       if (id === 'all') {
-        for (const { d } of [...mgr.items.values()]) {
-          if (action === 'pause' && ['active', 'queued'].includes(d.state)) await mgr.pause(d.id);
-          if (action === 'resume' && d.state === 'paused') mgr.resume(d.id);
-          if (action === 'clear' && d.state === 'done') await mgr.remove(d.id, false);
-        }
-        return;
+        return mgr.batch(async () => {
+          for (const { d } of [...mgr.items.values()]) {
+            if (!mgr.items.has(d.id)) continue; // pudo quitarse entretanto
+            if (action === 'pause' && ['active', 'queued'].includes(d.state)) await mgr.pause(d.id);
+            if (action === 'resume' && d.state === 'paused') mgr.resume(d.id);
+            if (action === 'clear' && d.state === 'done') await mgr.remove(d.id, false);
+          }
+        });
       }
       const { d } = mgr.get(id);
       switch (action) {
@@ -222,7 +229,7 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
     if (op === 'add') { mgr.add(b); return { accepted: true }; }
     if (op === 'links') {
       inbox = (b.links ?? []).filter(isHttp).slice(0, 5000).map(item);
-      last = ''; push();
+      push();
       return { accepted: true, count: inbox.length, watching: clients.size > 0 };
     }
     throw new Error('Operación desconocida');

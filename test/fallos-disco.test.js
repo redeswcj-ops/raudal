@@ -64,6 +64,28 @@ test('no anota como guardados bytes que aún no están confirmados en el disco',
   const saved = JSON.parse(fs.readFileSync(path.join(dir, 'datos', 'downloads.json')))[0];
   assert.equal(saved.segments.reduce((n, s) => n + s.pos - s.start, 0), 0);
 });
+test('un disco lento no retrasa el guardado de una lista normal, ni el de un archivo nuevo en una enorme', async t => {
+  const { srv, m, dir } = await setup(t, { rate: () => 1e5 });
+  const real = fs.writeFileSync, slow = (...a) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 80); return real(...a); };
+  const saved = d => JSON.parse(fs.readFileSync(path.join(dir, 'datos', 'downloads.json'))).find(x => x.id === d.id);
+  t.after(() => { fs.writeFileSync = real; });
+  fs.writeFileSync = slow;
+  const a = m.add({ url: srv.url + '/lento.zip' });
+  await until(() => m.get(a.id).fh && m.get(a.id).done > 1e5);
+  await m.checkpoint();
+  const before = saved(a).segments.reduce((n, s) => n + s.pos - s.start, 0);
+  assert.ok(before > 0);
+  await until(() => m.get(a.id).done > before + 1e5);
+  await m.checkpoint();
+  assert.ok(saved(a).segments.reduce((n, s) => n + s.pos - s.start, 0) > before);
+
+  await m.batch(() => { for (let i = 0; i < 600; i++) m.add({ url: srv.url + '/n' + i }).state = 'paused'; });
+  await until(() => saved({ id: a.id }) && m.items.size === 601);
+  const b = m.add({ url: srv.url + '/nuevo.zip' });
+  await until(() => m.get(b.id).fh);
+  await m.checkpoint();
+  assert.equal(saved(b).path, b.path);
+});
 test('la carpeta de un disco desconectado se explica', { skip: process.platform !== 'win32' }, async t => {
   const { srv, m } = await setup(t);
   const letter = [...'QRSTUVWXYZ'].find(l => !fs.existsSync(l + ':\\'));

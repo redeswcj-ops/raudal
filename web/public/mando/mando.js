@@ -95,7 +95,7 @@ async function pedir(que) {
     w.send(m);
   });
 }
-const orden1 = que => async e => { const b = e.currentTarget; b.disabled = true; try { await pedir(que); } catch (x) { nota(x.message); } b.disabled = false; };
+const orden1 = que => async e => { const b = e.currentTarget; if (b.ariaDisabled) return; b.ariaDisabled = 'true'; try { await pedir(que); } catch (x) { nota(x.message); } b.ariaDisabled = null; pintar(); }; // con disabled se perdería el foco
 
 const VIVAS = ['active', 'joining', 'verifying', 'scanning'];
 function describir(d) {
@@ -113,13 +113,13 @@ function describir(d) {
   }
 }
 function botones(d) {
-  const b = (texto, accion) => h('button', { textContent: t(texto), onclick: orden1({ do: accion, src: d.src, id: d.id }) }), r = [];
+  const b = (texto, accion) => h('button', { textContent: t(texto), ariaLabel: `${t(texto)}: ${d.name}`, onclick: orden1({ do: accion, src: d.src, id: d.id }) }), r = [];
   if (VIVAS.includes(d.state) || d.state === 'queued') r.push(b('Pausar', 'pause'));
   if (d.at) r.push(b('Reintentar ya', 'resume'));
   if (d.state === 'paused') r.push(b('Reanudar', 'resume'));
   if (d.state === 'error' && d.code !== 'virus') r.push(['checksum', 'changed'].includes(d.code) ? b('Reiniciar', 'restart') : b('Reintentar', 'resume'));
   const quitar = orden1({ do: 'remove', src: d.src, id: d.id }), pregunta = () => d.state === 'done' || d.src !== 'own' ? t('¿Quitar «{0}» de la lista? El archivo no se borra.', d.name) : t('Se cancelará «{0}» y se borrará lo descargado hasta ahora.', d.name);
-  return [...r, h('button', { textContent: t('Quitar'), onclick: e => { if (confirm(pregunta())) quitar(e); } })];
+  return [...r, h('button', { textContent: t('Quitar'), ariaLabel: `${t('Quitar')}: ${d.name}`, onclick: e => { if (confirm(pregunta())) quitar(e); } })];
 }
 
 function pintar() {
@@ -129,11 +129,10 @@ function pintar() {
   const lista = orden.map(k => datos.get(k)).filter(Boolean), velocidad = lista.reduce((n, d) => n + (d.state === 'active' ? d.speed : 0), 0);
   $('estado').textContent = listo ? velocidad ? size(velocidad) + '/s' : t('Conectado') : t(estado || 'Conectando');
   const ayuda = listo || !estado || estado === 'Conectando' ? '' : estado === 'PC desconectado' ? 'Tu PC no está conectado. Comprueba que está encendido y con Raudal abierto. Si cambiaste el código, escanéalo otra vez.' : estado === 'Sin conexión' ? 'No hay conexión. Se vuelve a intentar sola.' : 'Hay demasiados móviles conectados a la vez. Cierra el mando en alguno.';
-  $('aviso').hidden = !ayuda;
-  $('aviso').textContent = ayuda && t(ayuda);
+  if ($('aviso').textContent !== (ayuda && t(ayuda))) $('aviso').textContent = ayuda && t(ayuda);
   $('anadir').disabled = !listo;
-  $('pausar').disabled = !listo || !resto?.canPause;
-  $('reanudar').disabled = !listo || !resto?.canResume;
+  $('pausar').ariaDisabled = listo && resto?.canPause ? null : 'true';
+  $('reanudar').ariaDisabled = listo && resto?.canResume ? null : 'true';
   $('vacia').textContent = !resto ? '' : !lista.length ? t('No hay descargas. Pulsa «Añadir enlaces» para empezar una.') : resto.count > lista.length ? t('Se muestran {0} de {1}.', lista.length, resto.count) : '';
   let anterior = null;
   const vistas = new Set();
@@ -152,13 +151,16 @@ function pintar() {
     f.barra.value = d.percent ?? (d.total ? d.done / d.total * 100 : 0);
     f.barra.setAttribute('aria-label', d.name);
     const firma = d.state + d.code + d.name;
-    if (f.firma !== firma) { f.firma = firma; f.botones.replaceChildren(...botones(d)); }
+    if (f.firma !== firma) { f.firma = firma; const foco = f.botones.contains(document.activeElement); f.botones.replaceChildren(...botones(d)); if (foco) f.botones.firstChild.focus(); }
     f.botones.inert = !listo;
     const sitio = anterior ? anterior.nextSibling : $('lista').firstChild;
     if (sitio !== f.li) $('lista').insertBefore(f.li, sitio);
     anterior = f.li;
   }
-  for (const [k, f] of filas) if (!vistas.has(k)) { f.li.remove(); filas.delete(k); }
+  for (const [k, f] of filas) if (!vistas.has(k)) {
+    if (f.li.contains(document.activeElement)) ((f.li.nextSibling ?? f.li.previousSibling)?.querySelector('button') ?? $('anadir')).focus();
+    f.li.remove(); filas.delete(k);
+  }
 }
 
 $('pegar').onsubmit = e => {

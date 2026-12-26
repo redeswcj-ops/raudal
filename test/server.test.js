@@ -120,3 +120,38 @@ test('La extensión consulta un vídeo con su sesión y lo añade con lo elegido
   assert.equal(x.d.video.quality, video.qualities[1].id);
   assert.match(x.d.name, /^Mi vídeo/);
 });
+
+test('la ventana recibe la lista entera al abrirse y después solo lo que cambia', async t => {
+  const a = await app(t), ac = new AbortController();
+  t.after(() => ac.abort());
+  a.mgr.setSettings({ maxActive: 1 });
+  await a.post('downloads', { urls: Array.from({ length: 300 }, (_, i) => `http://127.0.0.1:1/${i}.zip`), paused: true });
+  const r = await fetch(a.base + '/api/events', { headers: { Cookie: `adm_${a.port}=${a.token}` }, signal: ac.signal });
+  const msgs = [];
+  (async () => { let s = ''; for await (const c of r.body.pipeThrough(new TextDecoderStream())) { s += c; let i; while ((i = s.indexOf('\n\n')) >= 0) { if (s.startsWith('data: ')) msgs.push(JSON.parse(s.slice(6, i))); s = s.slice(i + 2); } } })().catch(() => {});
+  await until(() => msgs.length);
+  assert.equal(msgs[0].downloads.length, 300);
+  const list = new Map(msgs[0].downloads.map(d => [d.id, d])), ids = [...list.keys()];
+  await a.post(`downloads/${ids[5]}/remove`);
+  await a.post('downloads', { urls: ['http://127.0.0.1:1/nueva.zip'], paused: true });
+  const rebuilt = () => {
+    for (const m of msgs.splice(0)) { if (m.downloads) continue; for (const d of m.changes ?? []) list.set(d.id, d); for (const id of m.gone ?? []) list.delete(id); }
+    return list.size === 300 && !list.has(ids[5]);
+  };
+  await until(rebuilt);
+  const now = a.mgr.snapshot();
+  assert.deepEqual([...list.keys()].sort(), now.map(d => d.id).sort());
+  await new Promise(ok => setTimeout(ok, 1200));
+  assert.ok(msgs.every(m => (m.changes ?? []).length < 5), 'reenvía lo que no ha cambiado');
+});
+test('las órdenes agrupadas sobre toda la lista quedan guardadas al terminar', async t => {
+  const a = await app(t);
+  await a.post('downloads', { urls: Array.from({ length: 200 }, (_, i) => `http://127.0.0.1:1/${i}.zip`), paused: true });
+  const saved = () => JSON.parse(fs.readFileSync(path.join(a.mgr.settings.dir, 'datos', 'downloads.json'), 'utf8')).length;
+  await until(() => saved() === 200);
+  await a.mgr.batch(async () => {
+    for (const id of [...a.mgr.items.keys()].slice(0, 150)) await a.mgr.remove(id);
+    assert.equal(saved(), 200);
+  });
+  await until(() => saved() === 50);
+});

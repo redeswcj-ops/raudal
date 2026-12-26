@@ -23,6 +23,13 @@ jobs:
         run: npm run test:instalador
       - if: runner.os == 'Linux'
         run: npm run test:instalador:linux
+      # Las contraseñas, con un llavero de verdad
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq gnome-keyring libsecret-tools dbus-daemon
+          dbus-run-session -- sh -c 'echo -n prueba | gnome-keyring-daemon --unlock --components=secrets && node --test --test-timeout=60000 test/cifrado.test.js'
+        env:
+          RAUDAL_LLAVERO: 1
   # Vídeo: el FFmpeg del sistema solo genera las muestras y mide; el último paso usa el que baja Raudal
   video:
     strategy:

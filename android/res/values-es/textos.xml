@@ -50,4 +50,8 @@
     </plurals>
     <string name="aviso_fin">Descarga completada</string>
     <string name="aviso_error">La descarga se detuvo</string>
+    <string name="boton_de">%1$s: %2$s</string>
+    <string name="bateria">Si las descargas se detienen al apagar la pantalla, permite que Raudal funcione en segundo plano: abre los ajustes de la app, entra en Batería y elige «Sin restricciones».</string>
+    <string name="bateria_abrir">Abrir los ajustes de la app</string>
+    <string name="sin_app_ajustes">Este teléfono no deja abrirlos desde aquí. Búscalos en Ajustes, Aplicaciones, Raudal.</string>
 </resources>

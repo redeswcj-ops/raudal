@@ -8,8 +8,8 @@
 <body>
 <nav aria-label="Filtros">
   <h1><img src="/icon.svg" alt="" width="26" height="26">Raudal</h1>
-  <div id="filters"></div>
-  <h2>Gestores</h2><div id="sources"></div>
+  <div id="filters" role="group" aria-label="Descargas"></div>
+  <h2 id="srcTitle">Gestores</h2><div id="sources" role="group" aria-labelledby="srcTitle"></div>
   <button id="remote" class="link">Mando a distancia</button>
   <button id="extension" class="link">Extensión del navegador</button>
   <button id="settings" class="link">Ajustes</button>
@@ -30,11 +30,13 @@
   <p id="update" class="banner" hidden></p>
   <p id="warning" class="banner" hidden></p>
   <p id="quota" class="banner" hidden></p>
-  <ul id="list"></ul>
+  <ul id="list" role="list" aria-label="Descargas"></ul>
+  <p id="more" hidden><span id="moreText"></span> <button id="moreBtn">Mostrar más</button></p>
   <p id="empty"></p>
   <footer><span id="total"></span><label>Límite global (KB/s) <input id="limit" type="number" min="0" step="100" title="0 = sin límite"></label></footer>
 </main>
-<dialog id="dlg"></dialog>
+<p id="say" class="unseen" role="status"></p>
+<dialog id="dlg" aria-labelledby="dlgTitle"></dialog>
 <div id="toast" role="status"></div>
 <script type="module" src="/app.js"></script>
 </body>

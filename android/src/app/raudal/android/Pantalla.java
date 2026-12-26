@@ -14,6 +14,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.text.InputType;
 import android.text.format.DateUtils;
 import android.text.format.Formatter;
@@ -163,6 +165,19 @@ public final class Pantalla extends Activity {
         NumberPicker conexiones = numero(l, R.string.conexiones, 16, g.conexiones());
         NumberPicker simultaneas = numero(l, R.string.simultaneas, 5, g.simultaneas());
         CheckBox wifi = casilla(l, R.string.solo_wifi, g.soloWifi()), novedades = casilla(l, R.string.avisar_novedad, g.avisaNovedades());
+        if (!getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())) {
+            TextView t = new TextView(this);
+            t.setText(R.string.bateria);
+            t.setTextSize(16);
+            t.setPadding(0, dp(12), 0, 0);
+            l.addView(t);
+            Button b = new Button(this, null, android.R.attr.borderlessButtonStyle);
+            b.setText(R.string.bateria_abrir);
+            b.setAllCaps(false);
+            b.setTextColor(getColor(R.color.acento));
+            b.setOnClickListener(v -> bateria());
+            l.addView(b);
+        }
         TextView esta = new TextView(this);
         esta.setText(getString(R.string.version, version));
         esta.setTextColor(getColor(R.color.suave));
@@ -177,6 +192,11 @@ public final class Pantalla extends Activity {
                 g.buscarNovedad();
                 refrescar();
             }).show();
+    }
+
+    /** La ficha de la app es la única pantalla que lleva al ahorro de batería en todas las marcas. */
+    private void bateria() {
+        try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))); } catch (ActivityNotFoundException x) { avisar(R.string.sin_app_ajustes); }
     }
 
     private void avisar(int texto) { Toast.makeText(this, texto, Toast.LENGTH_LONG).show(); }
@@ -255,7 +275,8 @@ public final class Pantalla extends Activity {
         @Override public View getView(int i, View v, ViewGroup padre) {
             if (v == null) v = getLayoutInflater().inflate(R.layout.fila, padre, false);
             Gestor.Descarga d = datos.get(i);
-            ((TextView) v.findViewById(R.id.nombre)).setText(d.estado.nombre == null ? d.estado.url : d.estado.nombre);
+            String nombre = d.estado.nombre == null ? d.estado.url : d.estado.nombre;
+            ((TextView) v.findViewById(R.id.nombre)).setText(nombre);
             TextView t = v.findViewById(R.id.detalle);
             t.setText(detalle(d));
             t.setTextColor(getColor(d.fase == Gestor.Fase.ERROR ? R.color.error : R.color.suave));
@@ -264,8 +285,11 @@ public final class Pantalla extends Activity {
             barra.poner(d.estado.copia(), d.estado.total);
             Button a = v.findViewById(R.id.accion);
             a.setText(d.fase == Gestor.Fase.LISTA ? R.string.abrir : d.fase == Gestor.Fase.COLA || d.fase == Gestor.Fase.BAJANDO ? R.string.pausar : R.string.reanudar);
+            a.setContentDescription(getString(R.string.boton_de, a.getText(), nombre)); // el lector de pantalla dice de qué descarga es
             a.setOnClickListener(x -> accion(d));
-            v.findViewById(R.id.quitar).setOnClickListener(x -> quitar(d));
+            View q = v.findViewById(R.id.quitar);
+            q.setContentDescription(getString(R.string.boton_de, getString(R.string.quitar), nombre));
+            q.setOnClickListener(x -> quitar(d));
             return v;
         }
     }

@@ -99,11 +99,12 @@ IDM no ofrece una vía conocida para leer o controlar su lista desde otro progra
 
 ## Privacidad y seguridad
 
+- Dudas frecuentes de uso: [ayuda](https://raudal.wicer.app/ayuda).
 - Qué datos usa la extensión y a dónde van: [política de privacidad](https://raudal.wicer.app/privacidad).
 - El servicio solo escucha en `127.0.0.1` y exige una clave local. No envía datos a terceros. Si activas el mando a distancia, se conecta además al repetidor, que solo ve mensajes cifrados.
 - Raudal consulta en GitHub si hay una versión nueva al abrirse y cada 6 horas. Se desactiva en Ajustes, «Avisar cuando haya una versión nueva».
 - Las cookies que pasa la extensión se guardan mientras dura la descarga y se borran al completarse.
-- Las contraseñas de los sitios y de los otros gestores, y las cookies de las descargas, se guardan cifradas con la protección de datos de Windows (DPAPI) y solo se abren con tu cuenta de Windows. Un programa que ya se ejecute con tu cuenta sí podría leerlas. En Linux y macOS se guardan sin cifrar, en un archivo que solo puede leer tu usuario.
+- Las contraseñas de los sitios y de los otros gestores, y las cookies de las descargas, se guardan cifradas con la protección de datos de Windows (DPAPI) y solo se abren con tu cuenta de Windows. Un programa que ya se ejecute con tu cuenta sí podría leerlas. En Linux se cifran con una clave que guarda el llavero de tu sesión (GNOME, KDE u otro compatible), si está instalado `secret-tool` (paquete `libsecret-tools` en Debian y Ubuntu, `libsecret` en Fedora y Arch). Sin él, y en macOS, se guardan sin cifrar, en un archivo que solo puede leer tu usuario. Ajustes dice cuál de los dos casos es el tuyo.
 - Los archivos descargados llevan la marca de Internet de Windows, para que SmartScreen y el antivirus los traten como tales.
 - Las contraseñas de un sitio solo se envían a ese servidor exacto. FTP las transmite sin cifrar por la red.
 - No se descarga vídeo con DRM.

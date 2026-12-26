@@ -57,6 +57,7 @@ export class Manager {
   items = new Map();
   awaiting = null; // id de la descarga que espera un enlace renovado desde el navegador
   #worked = false;
+  #held = 0; #late = false; #next = 0;
   constructor(dataDir, vault = new Vault(dataDir)) {
     this.dataDir = dataDir;
     this.vault = vault;
@@ -111,6 +112,14 @@ export class Manager {
     this.items.set(d.id, new Download(d, this.ctx));
     this.save(); this.tick();
     return d;
+  }
+
+  /** Muchas operaciones seguidas se guardan una sola vez: con miles de descargas, escribir la lista en cada una bloquea el servicio. */
+  async batch(f) {
+    this.#held++;
+    try { return await f(); } finally {
+      if (!--this.#held && this.#late) { this.#late = false; this.save(); this.tick(); }
+    }
   }
 
   get(id) { const x = this.items.get(id); if (!x) throw new Error('Esa descarga ya no está en la lista'); return x; }
@@ -264,6 +273,7 @@ export class Manager {
   }
 
   tick(now = new Date()) {
+    if (this.#held) { this.#late = true; return; }
     const { queues } = this.settings, over = this.#overQuota(now);
     const openNow = new Map(queues.map(q => [q.id, inWindow(q, now)]));
     const may = x => !over && (x.d.now || (openNow.get(x.d.queue) ?? true));
@@ -272,13 +282,15 @@ export class Manager {
     // Al cerrar el horario, lo programado vuelve a la cola salvo lo que el usuario inició a mano.
     // Por cuota no se corta lo que no se puede reanudar: habría que bajarlo entero otra vez.
     for (const x of all) if (x.running && x.d.state === 'active' && !may(x) && !(over && x.d.resumable !== true)) { x.requeue = true; x.stop(); }
-    let slots = this.settings.maxActive - all.filter(x => x.running).length;
+    const running = all.filter(x => x.running), busy = id => running.filter(x => x.d.queue === id).length;
+    let slots = this.settings.maxActive - running.length;
     for (const x of all) {
       if (slots <= 0) break;
       if (x.running || x.d.state !== 'queued' || x.d.retryAt > now || !may(x)) continue;
       const cap = queues.find(q => q.id === x.d.queue)?.maxActive;
-      if (cap && !x.d.now && all.filter(y => y.running && y.d.queue === x.d.queue).length >= cap) continue;
+      if (cap && !x.d.now && busy(x.d.queue) >= cap) continue;
       slots--;
+      running.push(x);
       this.#worked = true;
       x.start().then(() => {
         this.#retryLater(x);
@@ -321,19 +333,39 @@ export class Manager {
     execFile('shutdown', ['/s', '/t', '120', '/c', 'Descargas terminadas. Para cancelar el apagado: shutdown /a']);
   }
 
-  snapshot() {
-    return [...this.items.values()].map(x => ({
-      ...Object.fromEntries(PUBLIC.map(k => [k, x.d[k]])),
-      tool: x.d.state === 'joining' ? this.ffmpeg.percent : null,
-      done: x.done, speed: x.speed, active: x.conns.size, awaiting: this.awaiting === x.d.id,
-      segments: x.d.total && x.d.state !== 'done' ? (x.d.segments ?? []).map(s => [s.start / x.d.total, s.pos / x.d.total, s.end / x.d.total, s.busy ? 1 : 0]) : [],
-    }));
+  snapshot(list = [...this.items.values()]) {
+    return list.map(x => {
+      const o = {};
+      for (const k of PUBLIC) o[k] = x.d[k];
+      return Object.assign(o, {
+        tool: x.d.state === 'joining' ? this.ffmpeg.percent : null,
+        done: x.done, speed: x.speed, active: x.conns.size, awaiting: this.awaiting === x.d.id,
+        segments: x.d.total && x.d.state !== 'done' ? (x.d.segments ?? []).map(s => [s.start / x.d.total, s.pos / x.d.total, s.end / x.d.total, s.busy ? 1 : 0]) : [],
+      });
+    });
+  }
+
+  /** Lo que cambió desde la llamada anterior con el mismo `seen` (un Map vacío la primera vez). */
+  changes(seen) {
+    const list = [], gone = [];
+    for (const x of this.items.values()) {
+      const { d } = x, old = seen.get(d.id), now = [x.done, x.speed, x.conns.size, this.awaiting === d.id, x.running || LIVE.includes(d.state) ? NaN : 0];
+      for (const k of PUBLIC) now.push(d[k]);
+      if (old && now.every((v, i) => v === old[i])) continue; // NaN nunca es igual: lo que está en marcha se envía siempre
+      seen.set(d.id, now);
+      list.push(x);
+    }
+    if (seen.size > this.items.size) for (const id of seen.keys()) if (!this.items.has(id)) { seen.delete(id); gone.push(id); }
+    return { list: this.snapshot(list), gone };
   }
 
   /** Vuelca a disco los datos ANTES de guardar las posiciones, para no anotar bytes que no llegaron. */
   async checkpoint() {
     const active = [...this.items.values()].filter(x => x.fh);
     if (this.saving || (!active.length && !this.saveFails)) return;
+    // Una lista enorme tarda en escribirse: se guarda más espaciada para no ocupar el disco sin parar.
+    // Lo que aún no tiene anotado su archivo no espera: tras un cierre brusco se empezaría otro.
+    if (Date.now() < this.#next && active.every(x => x.noted === x.d.path)) return;
     this.saving = true;
     try {
       await Promise.all(active.map(x => x.sync()));
@@ -342,22 +374,27 @@ export class Manager {
   }
   /** Varias llamadas seguidas (añadir cien enlaces) se guardan de una vez. */
   save() {
+    if (this.#held) { this.#late = true; return; }
     if (this.pending) return;
     this.pending = true;
     queueMicrotask(() => { this.pending = false; this.#flush(); });
   }
   /** Un disco lleno o un archivo bloqueado no puede tirar el servicio: se avisa y se vuelve a intentar. */
   #flush() {
+    const start = performance.now();
     try {
       writeJson(path.join(this.dataDir, 'usage.json'), this.usage);
       writeJson(path.join(this.dataDir, 'downloads.json'), [...this.items.values()].map(x => ({
         ...x.d, segments: x.synced ?? (x.d.segments && x.marks()),
       })), this.vault);
       this.saveFails = 0;
+      for (const x of this.items.values()) x.noted = x.d.path;
     } catch (e) {
       this.saveFails = (this.saveFails ?? 0) + 1;
       this.saveError = friendly(e);
     }
+    const ms = performance.now() - start;
+    this.#next = this.items.size > 500 && ms > 50 && !this.saveFails ? Date.now() + Math.min(30e3, ms * 200) : 0;
   }
   /** Aviso para la interfaz: la lista no se está pudiendo guardar. */
   get warning() { return this.saveFails > 1 ? this.saveError : null; }

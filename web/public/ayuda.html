@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Ayuda de Raudal</title>
+<meta name="description" content="Cómo empezar con Raudal y qué hacer si algo no funciona, en el ordenador y en el móvil.">
+<link rel="canonical" href="https://raudal.wicer.app/ayuda"><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/estilo.css">
+</head>
+<body>
+<main>
+  <p><a href="/">Raudal</a> · <a href="#english">English</a></p>
+  <h1>Ayuda de Raudal</h1>
+  <section>
+    <h2>Empezar</h2>
+    <dl>
+      <div><dt>Instalar en Windows</dt><dd>Descarga el instalador desde la <a href="/">página principal</a> y ábrelo. Si Windows muestra un aviso, en «Antes de instalarlo» se explica cómo comprobar el archivo.</dd></div>
+      <div><dt>Instalar en Linux</dt><dd>Abre un terminal en la carpeta de la descarga y escribe <code>sh Instalar-Raudal-Linux.sh --abrir</code>. No uses sudo.</dd></div>
+      <div><dt>Añadir una descarga</dt><dd>Pulsa «Añadir enlaces» y pega uno o varios, uno por línea. Con «Extraer de una página» eliges entre los enlaces que contiene.</dd></div>
+      <div><dt>Conectar el navegador</dt><dd>Pulsa «Extensión del navegador» en Raudal y sigue los pasos. Al terminar, acepta en la página que abre la extensión: hasta entonces no captura nada.</dd></div>
+    </dl>
+  </section>
+  <section>
+    <h2>Si algo no funciona</h2>
+    <dl>
+      <div><dt>El navegador sigue descargando por su cuenta</dt><dd>Pasa si Raudal está cerrado, si el archivo ocupa menos de 1 MB, si el sitio está excluido o si es una ventana privada. El tamaño mínimo y los sitios excluidos se cambian en el botón de la extensión.</dd></div>
+      <div><dt>La descarga dice que el enlace ha caducado</dt><dd>Vuelve a la página del archivo, copia el enlace nuevo y ponlo en la descarga con «Renovar enlace». Continúa donde estaba si el archivo es el mismo.</dd></div>
+      <div><dt>Una descarga va lenta</dt><dd>Mira si hay un límite en la parte de abajo de la ventana o en la cola. Algunos sitios limitan la velocidad o las conexiones, y ahí ningún gestor puede ir más rápido.</dd></div>
+      <div><dt>El sitio pide usuario y contraseña</dt><dd>Añádelos en Ajustes, en «Sitios con contraseña». Solo se envían al servidor que indiques.</dd></div>
+      <div><dt>Un vídeo no se puede guardar</dt><dd>Raudal guarda vídeo HLS y DASH. Si el vídeo tiene DRM, como el de las plataformas de pago, no se puede.</dd></div>
+      <div><dt>Raudal no puede leer las contraseñas guardadas</dt><dd>En Linux, suele ser porque el llavero de tu sesión estaba bloqueado al abrirlo. Escríbelas otra vez en Ajustes.</dd></div>
+    </dl>
+  </section>
+  <section>
+    <h2>En el móvil</h2>
+    <dl>
+      <div><dt>Ver las descargas del ordenador</dt><dd>En Raudal, pulsa «Mando a distancia», «Activar» y escanea el código. Si el mando dice que tu PC no está conectado, comprueba que está encendido y con Raudal abierto.</dd></div>
+      <div><dt>Las descargas de Android se paran al apagar la pantalla</dt><dd>Algunas marcas detienen las apps para ahorrar batería. En Raudal, abre los ajustes, pulsa «Abrir los ajustes de la app», entra en Batería y elige «Sin restricciones».</dd></div>
+      <div><dt>Al pasar de wifi a datos</dt><dd>Raudal continúa donde estaba. Si no quieres gastar datos, activa «No usar datos móviles» en los ajustes de la app.</dd></div>
+    </dl>
+  </section>
+  <section>
+    <h2>Actualizar y desinstalar</h2>
+    <dl>
+      <div><dt>Actualizar</dt><dd>Pulsa «Actualizar» cuando Raudal avise. Se conservan tus ajustes y las descargas a medias.</dd></div>
+      <div><dt>Desinstalar</dt><dd>En Windows, desde Ajustes, «Aplicaciones instaladas». En Linux, con <code>~/.local/bin/raudal --desinstalar</code>. Los archivos descargados no se borran.</dd></div>
+    </dl>
+  </section>
+  <section><p>¿No está aquí? Abre un aviso en <a href="https://github.com/redeswcj-ops/raudal/issues">GitHub</a>. Es público: no incluyas datos personales.</p></section>
+
+  <article lang="en" id="english">
+  <section><h2>Raudal help</h2></section>
+  <section>
+    <h2>Getting started</h2>
+    <dl>
+      <div><dt>Install on Windows</dt><dd>Download the installer from the <a href="/">home page</a> and open it. If Windows shows a warning, compare its SHA-256 sum with <a href="https://github.com/redeswcj-ops/raudal/releases/latest/download/Instalar-Raudal.exe.sha256">the published one</a>. If they match, choose “More info” and “Run anyway”; if not, do not open it.</dd></div>
+      <div><dt>Install on Linux</dt><dd>Open a terminal in the download folder and type <code>sh Instalar-Raudal-Linux.sh --abrir</code>. Do not use sudo.</dd></div>
+      <div><dt>Add a download</dt><dd>Press “Add links” and paste one or more, one per line. “Grab from a page” lets you choose among the links it contains.</dd></div>
+      <div><dt>Connect the browser</dt><dd>Press “Browser extension” in Raudal and follow the steps. When you finish, accept on the page the extension opens: until then it captures nothing.</dd></div>
+    </dl>
+  </section>
+  <section>
+    <h2>If something does not work</h2>
+    <dl>
+      <div><dt>The browser still downloads by itself</dt><dd>This happens if Raudal is closed, the file is smaller than 1 MB, the site is excluded or it is a private window. You can change the minimum size and the excluded sites in the extension’s button.</dd></div>
+      <div><dt>The download says the link has expired</dt><dd>Go back to the file’s page, copy the new link and set it on the download with “Renew link”. It continues where it was if the file is the same.</dd></div>
+      <div><dt>A download is slow</dt><dd>Check whether there is a limit at the bottom of the window or in the queue. Some sites limit speed or connections, and no download manager can go faster there.</dd></div>
+      <div><dt>The site asks for a user name and password</dt><dd>Add them in Settings, under “Sites with a password”. They are only sent to the server you name.</dd></div>
+      <div><dt>A video cannot be saved</dt><dd>Raudal saves HLS and DASH video. Video with DRM, such as that of paid platforms, cannot be saved.</dd></div>
+      <div><dt>Raudal cannot read the saved passwords</dt><dd>On Linux, your session keyring was probably locked when it opened. Type them again in Settings.</dd></div>
+    </dl>
+  </section>
+  <section>
+    <h2>On your phone</h2>
+    <dl>
+      <div><dt>See your computer’s downloads</dt><dd>In Raudal, press “Remote control”, “Turn on” and scan the code. If the remote says your PC is not connected, check that it is on and Raudal is open.</dd></div>
+      <div><dt>Android downloads stop when the screen turns off</dt><dd>Some brands stop apps to save battery. In Raudal, open the settings, press “Open the app settings”, go to Battery and choose “Unrestricted”.</dd></div>
+      <div><dt>When you go from Wi-Fi to mobile data</dt><dd>Raudal continues where it was. To avoid using mobile data, turn on “Do not use mobile data” in the app settings.</dd></div>
+    </dl>
+  </section>
+  <section>
+    <h2>Update and uninstall</h2>
+    <dl>
+      <div><dt>Update</dt><dd>Press “Update” when Raudal tells you. Your settings and unfinished downloads are kept.</dd></div>
+      <div><dt>Uninstall</dt><dd>On Windows, from Settings, “Installed apps”. On Linux, with <code>~/.local/bin/raudal --desinstalar</code>. Downloaded files are not deleted.</dd></div>
+    </dl>
+  </section>
+  <section><p>Not here? Open an issue on <a href="https://github.com/redeswcj-ops/raudal/issues">GitHub</a>. It is public: do not include personal data.</p></section>
+  </article>
+</main>
+<footer><a href="/">Raudal</a> · <a href="/privacidad">Política de privacidad</a></footer>
+</body>
+</html>

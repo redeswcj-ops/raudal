@@ -50,4 +50,8 @@
     </plurals>
     <string name="aviso_fin">Download completed</string>
     <string name="aviso_error">The download stopped</string>
+    <string name="boton_de">%1$s: %2$s</string>
+    <string name="bateria">If downloads stop when the screen turns off, let Raudal work in the background: open the app settings, go to Battery and choose “Unrestricted”.</string>
+    <string name="bateria_abrir">Open the app settings</string>
+    <string name="sin_app_ajustes">This phone cannot open them from here. Look for them in Settings, Apps, Raudal.</string>
 </resources>

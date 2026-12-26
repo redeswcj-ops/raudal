@@ -1,5 +1,6 @@
 // El español es el idioma base y su texto es la clave. Para añadir un idioma basta otro diccionario.
 const EN = {
+  'Mostrar más': 'Show more', 'Descargas': 'Downloads', '{0} descargas completadas': '{0} downloads completed', '{0} descargas con error': '{0} downloads failed', 'Completada: {0}': 'Completed: {0}', 'Error en {0}: {1}': 'Error in {0}: {1}', 'Cola': 'Queue', 'Días': 'Days', 'Sitio con contraseña': 'Site with password', 'Las contraseñas se guardan cifradas con el llavero de tu sesión y solo se envían al servidor indicado.': 'Passwords are stored encrypted with your session keyring and are only sent to the given server.',
   // Ventana
   'Raudal': 'Raudal', 'Filtros': 'Filters', 'Gestores': 'Managers', 'Ajustes': 'Settings', 'Añadir enlaces': 'Add links',
   'Extraer de una página': 'Grab from a page', 'Pausar todo': 'Pause all', 'Reanudar todo': 'Resume all', 'Quitar completadas': 'Clear completed', 'Buscar': 'Search', 'Buscar descargas': 'Search downloads',

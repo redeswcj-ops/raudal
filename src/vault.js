@@ -17,9 +17,25 @@ function dpapi(action, base64) {
   return out;
 }
 
+/** Llavero de la sesión de Linux (GNOME, KDE…) con secret-tool. La clave se queda en el llavero; el archivo solo guarda con qué nombre buscarla. */
+export const keyring = (run = secretTool) => Object.assign((action, data) => {
+  if (action === 'Unprotect') return run(['lookup', 'application', 'raudal', 'id', data]).trim();
+  const id = crypto.randomUUID();
+  run(['store', '--label=Raudal', 'application', 'raudal', 'id', id], data);
+  if (run(['lookup', 'application', 'raudal', 'id', id]).trim() !== data) throw new Error(); // sin esta comprobación podría perderse todo lo cifrado
+  return id;
+}, { file: 'clave.llavero' });
+// Si el llavero está bloqueado, el escritorio pide su contraseña: hay que dar tiempo a escribirla.
+const secretTool = (args, input = '') => execFileSync('secret-tool', args, { input, encoding: 'utf8', timeout: 60000, stdio: ['pipe', 'pipe', 'ignore'] });
+function system() {
+  if (process.platform === 'win32') return dpapi;
+  if (process.platform !== 'linux' || !(process.env.DBUS_SESSION_BUS_ADDRESS || fs.existsSync(path.join(process.env.XDG_RUNTIME_DIR || '/nada', 'bus')))) return null;
+  return (process.env.PATH ?? '').split(':').some(d => d && fs.existsSync(path.join(d, 'secret-tool'))) ? keyring() : null;
+}
+
 /**
  * Cifra contraseñas, cookies y enlaces con clave al escribir los JSON de la carpeta de datos.
- * Windows protege una clave aleatoria una sola vez; los valores se cifran con ella (AES-256-GCM).
+ * Windows, o el llavero en Linux, protege una clave aleatoria una sola vez; los valores se cifran con ella (AES-256-GCM).
  */
 export class Vault {
   #key = null;
@@ -27,8 +43,8 @@ export class Vault {
   failed = false; // no se puede cifrar: se guarda en claro y la interfaz lo dice
   lost = false; // había valores cifrados que no se pudieron leer
   legacy = false; // había valores en claro de una versión anterior
-  constructor(dir, protect = process.platform === 'win32' ? dpapi : null) {
-    this.file = path.join(dir, 'clave.dpapi');
+  constructor(dir, protect = system()) {
+    this.file = path.join(dir, protect?.file ?? 'clave.dpapi');
     this.protect = protect;
   }
   get active() { return !!this.protect && !this.failed; }
@@ -39,7 +55,7 @@ export class Vault {
       try {
         const k = Buffer.from(this.protect('Unprotect', fs.readFileSync(this.file, 'utf8').trim()), 'base64');
         if (k.length === 32) this.#key = k;
-      } catch {}
+      } catch (e) { if (e.code === 'ETIMEDOUT' && this.protect.file) break; } // el llavero ya esperó un minuto a que alguien lo abriera
     }
     this.#bad = !this.#key;
     return this.#key;
