@@ -32,5 +32,5 @@ jobs:
           gh release download --pattern 'Raudal.apk*' --dir salida
           cd salida
           sha256sum -b Instalar-Raudal.exe > Instalar-Raudal.exe.sha256
-          sha256sum -c ./*.sha256
+          for f in *.exe *.apk; do test "$(cut -c1-64 "$f.sha256")" = "$(sha256sum -b "$f" | cut -c1-64)"; done
           gh release create "$GITHUB_REF_NAME" ./* --draft --verify-tag --title "Raudal ${GITHUB_REF_NAME#v}" --generate-notes
