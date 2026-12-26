@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">Raudal</string>
+    <string name="anadir">Add link</string>
+    <string name="ajustes">Settings</string>
+    <string name="vacio">No downloads yet.\n\nPaste a link here or, in your browser, touch and hold a link, choose Share and then Raudal.</string>
+    <string name="descargar">Download</string>
+    <string name="cancelar">Cancel</string>
+    <string name="guardar">Save</string>
+    <string name="enlace">http or https link</string>
+    <string name="enlace_malo">That text has no http or https link.</string>
+    <string name="pausar">Pause</string>
+    <string name="reanudar">Resume</string>
+    <string name="abrir">Open</string>
+    <string name="quitar">Remove</string>
+    <string name="quitar_pregunta">Remove this download? What has been downloaded so far will be deleted.</string>
+    <string name="en_cola">Queued</string>
+    <string name="esperando">Waiting for a connection</string>
+    <string name="esperando_wifi">Waiting for Wi-Fi</string>
+    <string name="conectando">Connecting</string>
+    <string name="pausada">Paused</string>
+    <string name="completada">Completed, in Download/Raudal</string>
+    <string name="de_total">%1$s of %2$s (%3$d %%)</string>
+    <string name="velocidad">%1$s/s</string>
+    <string name="faltan">%1$s left</string>
+    <string name="conexiones_n">%1$d connections</string>
+    <string name="error_red">The connection was lost. Tap Resume to continue.</string>
+    <string name="error_servidor">The server answered with an error (%1$d).</string>
+    <string name="error_cambiado">The file on the server has changed. Resuming will start over.</string>
+    <string name="error_inseguro">The site tried to switch to an unencrypted connection. Nothing was downloaded.</string>
+    <string name="error_disco">Could not save the file. Check your free space.</string>
+    <string name="sin_app">No app can open this file. It is in Download/Raudal.</string>
+    <string name="abrir_apk">To install it, open it from the Files app, in Download/Raudal.</string>
+    <string name="conexiones">Connections per download</string>
+    <string name="simultaneas">Downloads at the same time</string>
+    <string name="solo_wifi">Do not use mobile data</string>
+    <string name="canal_curso">Downloads in progress</string>
+    <string name="canal_fin">Finished downloads</string>
+    <plurals name="en_curso">
+        <item quantity="one">%d download in progress</item>
+        <item quantity="other">%d downloads in progress</item>
+    </plurals>
+    <string name="aviso_fin">Download completed</string>
+    <string name="aviso_error">The download stopped</string>
+</resources>

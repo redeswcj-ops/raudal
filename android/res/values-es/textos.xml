@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">Raudal</string>
+    <string name="anadir">Añadir enlace</string>
+    <string name="ajustes">Ajustes</string>
+    <string name="vacio">Aún no hay descargas.\n\nPega un enlace aquí o, en el navegador, mantén pulsado un enlace, elige Compartir y después Raudal.</string>
+    <string name="descargar">Descargar</string>
+    <string name="cancelar">Cancelar</string>
+    <string name="guardar">Guardar</string>
+    <string name="enlace">Enlace http o https</string>
+    <string name="enlace_malo">Ese texto no contiene ningún enlace http o https.</string>
+    <string name="pausar">Pausar</string>
+    <string name="reanudar">Reanudar</string>
+    <string name="abrir">Abrir</string>
+    <string name="quitar">Quitar</string>
+    <string name="quitar_pregunta">¿Quitar esta descarga? Se borrará lo descargado hasta ahora.</string>
+    <string name="en_cola">En cola</string>
+    <string name="esperando">Esperando conexión</string>
+    <string name="esperando_wifi">Esperando Wi-Fi</string>
+    <string name="conectando">Conectando</string>
+    <string name="pausada">Pausada</string>
+    <string name="completada">Completada, en Descargas/Raudal</string>
+    <string name="de_total">%1$s de %2$s (%3$d %%)</string>
+    <string name="velocidad">%1$s/s</string>
+    <string name="faltan">faltan %1$s</string>
+    <string name="conexiones_n">%1$d conexiones</string>
+    <string name="error_red">Se perdió la conexión. Pulsa Reanudar para continuar.</string>
+    <string name="error_servidor">El servidor respondió con un error (%1$d).</string>
+    <string name="error_cambiado">El archivo del servidor ha cambiado. Al reanudar empezará de cero.</string>
+    <string name="error_inseguro">El sitio intentó pasar a una conexión sin cifrar. No se descargó.</string>
+    <string name="error_disco">No se pudo guardar. Comprueba el espacio libre.</string>
+    <string name="sin_app">No hay ninguna app para abrir este archivo. Lo tienes en Descargas/Raudal.</string>
+    <string name="abrir_apk">Para instalarla, ábrela desde la app Archivos, en Descargas/Raudal.</string>
+    <string name="conexiones">Conexiones por descarga</string>
+    <string name="simultaneas">Descargas a la vez</string>
+    <string name="solo_wifi">No usar datos móviles</string>
+    <string name="canal_curso">Descargas en curso</string>
+    <string name="canal_fin">Descargas terminadas</string>
+    <plurals name="en_curso">
+        <item quantity="one">%d descarga en curso</item>
+        <item quantity="other">%d descargas en curso</item>
+    </plurals>
+    <string name="aviso_fin">Descarga completada</string>
+    <string name="aviso_error">La descarga se detuvo</string>
+</resources>

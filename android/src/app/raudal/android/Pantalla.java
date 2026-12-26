@@ -1,0 +1,237 @@
+package app.raudal.android;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.text.format.DateUtils;
+import android.text.format.Formatter;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.BaseAdapter;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.NumberPicker;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public final class Pantalla extends Activity {
+    private static final Pattern ENLACE = Pattern.compile("https?://[^\\s\"<>]+", Pattern.CASE_INSENSITIVE);
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final Lista filas = new Lista();
+    private Gestor g;
+    private String visto;
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        setContentView(R.layout.pantalla);
+        g = Gestor.de(this);
+        ((ListView) findViewById(R.id.lista)).setAdapter(filas);
+        findViewById(R.id.anadir).setOnClickListener(v -> pedir(copiado()));
+        findViewById(R.id.ajustes).setOnClickListener(v -> ajustes());
+        if (b == null) recibir(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); recibir(i); }
+    @Override protected void onResume() { super.onResume(); g.retomar(); h.post(refresco); }
+    @Override protected void onPause() { h.removeCallbacks(refresco); super.onPause(); }
+
+    private final Runnable refresco = new Runnable() {
+        @Override public void run() { refrescar(); h.postDelayed(this, 1000); }
+    };
+
+    private void refrescar() {
+        List<Gestor.Descarga> datos = g.lista();
+        StringBuilder s = new StringBuilder();
+        for (Gestor.Descarga d : datos) s.append(d.id).append(d.fase).append(d.estado.nombre).append(detalle(d)).append('\n');
+        if (s.toString().equals(visto)) return; // sin cambios no se molesta al lector de pantalla
+        visto = s.toString();
+        filas.datos = datos;
+        filas.notifyDataSetChanged();
+        findViewById(R.id.vacio).setVisibility(filas.datos.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    private void recibir(Intent i) {
+        if (i == null || !Intent.ACTION_SEND.equals(i.getAction()) || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        String u = enlace(t);
+        if (u == null) avisar(R.string.enlace_malo); else pedir(u); // siempre se confirma: otra app no puede descargar por su cuenta
+    }
+
+    private static String enlace(CharSequence t) {
+        Matcher m = ENLACE.matcher(t == null ? "" : t);
+        return m.find() ? m.group() : null;
+    }
+
+    private String copiado() {
+        ClipData c = getSystemService(ClipboardManager.class).getPrimaryClip();
+        String u = c == null || c.getItemCount() == 0 ? null : enlace(c.getItemAt(0).getText());
+        return u == null ? "" : u;
+    }
+
+    private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
+
+    private LinearLayout caja() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dp(24), dp(12), dp(24), 0);
+        return l;
+    }
+
+    private void pedir(String url) {
+        LinearLayout l = caja();
+        EditText t = new EditText(this);
+        t.setHint(R.string.enlace);
+        t.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        t.setMaxLines(5);
+        t.setText(url);
+        l.addView(t);
+        new AlertDialog.Builder(this).setTitle(R.string.anadir).setView(l).setNegativeButton(R.string.cancelar, null)
+            .setPositiveButton(R.string.descargar, (d, w) -> {
+                String u = enlace(t.getText());
+                if (u == null) { avisar(R.string.enlace_malo); return; }
+                g.anadir(u);
+                refrescar();
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 1);
+            }).show();
+    }
+
+    private NumberPicker numero(LinearLayout l, int texto, int max, int valor) {
+        TextView t = new TextView(this);
+        t.setText(texto);
+        t.setTextSize(16);
+        l.addView(t);
+        NumberPicker n = new NumberPicker(this);
+        n.setMinValue(1);
+        n.setMaxValue(max);
+        n.setValue(valor);
+        n.setWrapSelectorWheel(false);
+        l.addView(n, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(120)));
+        return n;
+    }
+
+    private void ajustes() {
+        LinearLayout l = caja();
+        NumberPicker conexiones = numero(l, R.string.conexiones, 16, g.conexiones());
+        NumberPicker simultaneas = numero(l, R.string.simultaneas, 5, g.simultaneas());
+        CheckBox wifi = new CheckBox(this);
+        wifi.setText(R.string.solo_wifi);
+        wifi.setTextSize(16);
+        wifi.setMinHeight(dp(48));
+        wifi.setChecked(g.soloWifi());
+        l.addView(wifi);
+        android.widget.ScrollView s = new android.widget.ScrollView(this);
+        s.addView(l);
+        new AlertDialog.Builder(this).setTitle(R.string.ajustes).setView(s).setNegativeButton(R.string.cancelar, null)
+            .setPositiveButton(R.string.guardar, (d, w) -> {
+                conexiones.clearFocus();
+                simultaneas.clearFocus();
+                g.ajustar(conexiones.getValue(), simultaneas.getValue(), wifi.isChecked());
+            }).show();
+    }
+
+    private void avisar(int texto) { Toast.makeText(this, texto, Toast.LENGTH_LONG).show(); }
+
+    private void abrir(Gestor.Descarga d) {
+        String tipo = Gestor.tipo(d.estado.nombre);
+        if (tipo.equals("application/vnd.android.package-archive")) { avisar(R.string.abrir_apk); return; }
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(d.uri), tipo).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        } catch (ActivityNotFoundException | SecurityException x) { avisar(R.string.sin_app); }
+    }
+
+    private void accion(Gestor.Descarga d) {
+        switch (d.fase) {
+            case LISTA: abrir(d); break;
+            case COLA: case BAJANDO: g.pausar(d); break;
+            default: g.reanudar(d);
+        }
+        h.postDelayed(this::refrescar, 80);
+    }
+
+    private void quitar(Gestor.Descarga d) {
+        if (d.fase == Gestor.Fase.LISTA || d.estado.recibido() == 0) { g.quitar(d); refrescar(); return; }
+        new AlertDialog.Builder(this).setMessage(R.string.quitar_pregunta).setNegativeButton(R.string.cancelar, null)
+            .setPositiveButton(R.string.quitar, (x, w) -> { g.quitar(d); refrescar(); }).show();
+    }
+
+    static String tamano(Context c, long n) { return Formatter.formatShortFileSize(c, n); }
+
+    private String detalle(Gestor.Descarga d) {
+        long hecho = d.estado.recibido(), total = d.estado.total;
+        List<String> t = new ArrayList<>();
+        if (total > 0 && d.fase != Gestor.Fase.LISTA) t.add(getString(R.string.de_total, tamano(this, hecho), tamano(this, total), hecho * 100 / total));
+        else if (hecho > 0) t.add(tamano(this, hecho));
+        Motor m = d.motor;
+        switch (d.fase) {
+            case COLA: t.add(getString(g.hayRed() ? R.string.en_cola : g.soloWifi() ? R.string.esperando_wifi : R.string.esperando)); break;
+            case PAUSADA: t.add(getString(R.string.pausada)); break;
+            case LISTA: t.add(getString(R.string.completada)); break;
+            case ERROR: t.add(error(d)); break;
+            default:
+                int n = m == null ? 0 : m.activas();
+                if (n == 0) { t.add(getString(R.string.conectando)); break; }
+                if (d.velocidad > 0) {
+                    t.add(getString(R.string.velocidad, tamano(this, d.velocidad)));
+                    if (total > 0) t.add(getString(R.string.faltan, DateUtils.formatElapsedTime((total - hecho) / d.velocidad)));
+                }
+                t.add(getString(R.string.conexiones_n, n));
+        }
+        return String.join(", ", t);
+    }
+
+    private String error(Gestor.Descarga d) {
+        switch (Motor.Fallo.Tipo.valueOf(d.error)) {
+            case SERVIDOR: return getString(R.string.error_servidor, d.codigo);
+            case CAMBIADO: return getString(R.string.error_cambiado);
+            case INSEGURO: return getString(R.string.error_inseguro);
+            case DISCO: return getString(R.string.error_disco);
+            default: return getString(R.string.error_red);
+        }
+    }
+
+    private final class Lista extends BaseAdapter {
+        List<Gestor.Descarga> datos = new ArrayList<>();
+        @Override public int getCount() { return datos.size(); }
+        @Override public Object getItem(int i) { return datos.get(i); }
+        @Override public long getItemId(int i) { return datos.get(i).id; }
+        @Override public boolean hasStableIds() { return true; }
+        @Override public boolean areAllItemsEnabled() { return false; }
+        @Override public boolean isEnabled(int i) { return false; }
+        @Override public View getView(int i, View v, ViewGroup padre) {
+            if (v == null) v = getLayoutInflater().inflate(R.layout.fila, padre, false);
+            Gestor.Descarga d = datos.get(i);
+            ((TextView) v.findViewById(R.id.nombre)).setText(d.estado.nombre == null ? d.estado.url : d.estado.nombre);
+            TextView t = v.findViewById(R.id.detalle);
+            t.setText(detalle(d));
+            t.setTextColor(getColor(d.fase == Gestor.Fase.ERROR ? R.color.error : R.color.suave));
+            Barra barra = v.findViewById(R.id.barra);
+            barra.setVisibility(d.fase == Gestor.Fase.LISTA ? View.GONE : View.VISIBLE);
+            barra.poner(d.estado.copia(), d.estado.total);
+            Button a = v.findViewById(R.id.accion);
+            a.setText(d.fase == Gestor.Fase.LISTA ? R.string.abrir : d.fase == Gestor.Fase.COLA || d.fase == Gestor.Fase.BAJANDO ? R.string.pausar : R.string.reanudar);
+            a.setOnClickListener(x -> accion(d));
+            v.findViewById(R.id.quitar).setOnClickListener(x -> quitar(d));
+            return v;
+        }
+    }
+}

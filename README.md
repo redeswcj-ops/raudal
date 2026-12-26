@@ -1,6 +1,6 @@
 # Raudal
 
-Gestor de descargas para Windows que descarga por su cuenta, con reparto dinámico entre conexiones, y reúne en una sola ventana lo que hacen **JDownloader 2**, **qBittorrent** y **aria2/Motrix**. Captura además las descargas de Chrome, Edge y Brave, y tiene una extensión preparada para Firefox, aún sin probar en él. Interfaz en español e inglés.
+Gestor de descargas para Windows que descarga por su cuenta, con reparto dinámico entre conexiones, y reúne en una sola ventana lo que hacen **JDownloader 2**, **qBittorrent** y **aria2/Motrix**. Captura además las descargas de Chrome, Edge y Brave, y tiene una extensión preparada para Firefox, aún sin probar en él. Interfaz en español e inglés. También hay una app para [Android](#android).
 
 La comparación con Internet Download Manager, con lo que iguala, lo que añade y lo que todavía le falta, está en [docs/ANALISIS-IDM.md](docs/ANALISIS-IDM.md). Lo que viene después, en [docs/PROGRAMA.md](docs/PROGRAMA.md).
 
@@ -30,6 +30,19 @@ powershell -ExecutionPolicy Bypass -File scripts/crear-acceso-directo.ps1
 ```
 
 Para guardar vídeo HLS hace falta también [ffmpeg](https://ffmpeg.org) en el PATH.
+
+## Android
+
+Descarga [Raudal.apk](https://github.com/redeswcj-ops/raudal/releases/latest/download/Raudal.apk) en el teléfono y ábrelo. Android te pedirá permiso para instalar apps desde el navegador o el gestor de archivos que uses.
+
+La app de `android/` descarga en el propio teléfono, con varias conexiones, pausa y reanudación. Los enlaces se pegan o llegan con «Compartir» desde el navegador, y los archivos quedan en Descargas/Raudal. Pide Android 10 o posterior. No controla las descargas del ordenador ni los otros gestores.
+
+Para compilarla bastan el SDK de Android y Java 17, con `ANDROID_HOME` y `JAVA_HOME` definidos:
+
+```powershell
+node android/crear.js --pruebas
+node android/crear.js
+```
 
 ## Extensión del navegador
 
