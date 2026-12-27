@@ -42,7 +42,6 @@ public final class Pantalla extends Activity {
     private final Lista filas = new Lista();
     private Gestor g;
     private String visto, version;
-    private Gestor.Descarga recien; // la última añadida aquí: si resulta ser una página, se buscan sus archivos
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -93,11 +92,6 @@ public final class Pantalla extends Activity {
 
     private void refrescar() {
         mostrarNovedad();
-        if (recien != null && recien.fase == Gestor.Fase.ERROR) {
-            Gestor.Descarga d = recien;
-            recien = null;
-            if (esPagina(d)) buscar(d);
-        }
         List<Gestor.Descarga> datos = g.lista();
         StringBuilder s = new StringBuilder();
         for (Gestor.Descarga d : datos) s.append(d.id).append(d.fase).append(d.estado.nombre).append(detalle(d)).append('\n');
@@ -112,23 +106,23 @@ public final class Pantalla extends Activity {
         return d.fase == Gestor.Fase.ERROR && Motor.Fallo.Tipo.PAGINA.name().equals(d.error) && d.estado.recibido() == 0;
     }
 
-    /** El enlace llevaba a una página: se ofrecen los archivos que contiene. */
-    private void buscar(Gestor.Descarga d) {
+    /** El enlace lleva a una página: se ofrecen los archivos que contiene. @param d la descarga que falló por eso, o null */
+    private void buscar(String url, Gestor.Descarga d) {
         avisar(R.string.buscando);
         new Thread(() -> {
             List<Pagina.Archivo> hay = null;
-            try { hay = Pagina.archivos(d.estado.url); } catch (java.io.IOException x) { /* se avisa abajo */ }
+            try { hay = Pagina.archivos(url); } catch (java.io.IOException x) { /* se avisa abajo */ }
             List<Pagina.Archivo> r = hay;
             h.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 if (r == null) avisar(R.string.error_red);
                 else if (r.isEmpty()) mostrar(new AlertDialog.Builder(this).setMessage(R.string.pagina_vacia).setNegativeButton(R.string.cerrar, null));
-                else elegir(d, r);
+                else elegir(url, d, r);
             });
         }, "pagina").start();
     }
 
-    private void elegir(Gestor.Descarga d, List<Pagina.Archivo> hay) {
+    private void elegir(String url, Gestor.Descarga d, List<Pagina.Archivo> hay) {
         String[] nombres = new String[hay.size()];
         boolean[] marcas = new boolean[hay.size()];
         for (int i = 0; i < nombres.length; i++) {
@@ -139,17 +133,19 @@ public final class Pantalla extends Activity {
             .setMultiChoiceItems(nombres, marcas, (x, i, si) -> marcas[i] = si)
             .setPositiveButton(R.string.descargar, (x, w) -> {
                 boolean alguno = false;
-                for (int i = marcas.length - 1; i >= 0; i--) if (marcas[i]) { g.anadir(hay.get(i).url, d.estado.url); alguno = true; }
-                if (alguno) g.quitar(d);
+                for (int i = marcas.length - 1; i >= 0; i--) if (marcas[i]) { g.anadir(hay.get(i).url, url); alguno = true; }
+                if (alguno && d != null) g.quitar(d);
                 refrescar();
+                if (alguno) permisoAvisos();
             }));
     }
 
     private void recibir(Intent i) {
-        if (i == null || !Intent.ACTION_SEND.equals(i.getAction()) || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
-        CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
-        String u = enlace(t);
-        if (u == null) avisar(R.string.enlace_malo); else pedir(u); // siempre se confirma: otra app no puede descargar por su cuenta
+        if (i == null || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        boolean ver = Intent.ACTION_VIEW.equals(i.getAction()); // así entregan las descargas los navegadores
+        if (!ver && !Intent.ACTION_SEND.equals(i.getAction())) return;
+        String u = enlace(ver ? i.getDataString() : i.getCharSequenceExtra(Intent.EXTRA_TEXT));
+        if (u == null) avisar(R.string.enlace_malo); else ficha(u); // siempre se confirma: otra app no puede descargar por su cuenta
     }
 
     private static String enlace(CharSequence t) {
@@ -165,7 +161,7 @@ public final class Pantalla extends Activity {
 
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
 
-    private void mostrar(AlertDialog.Builder b) {
+    private AlertDialog mostrar(AlertDialog.Builder b) {
         AlertDialog d = b.show();
         d.getWindow().setBackgroundDrawable(new android.graphics.drawable.InsetDrawable(getDrawable(R.drawable.tarjeta), dp(24)));
         for (int i : new int[] { AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE }) {
@@ -175,6 +171,7 @@ public final class Pantalla extends Activity {
             x.setTextSize(16);
             x.setTextColor(getColor(R.color.acento));
         }
+        return d;
     }
 
     private LinearLayout caja() {
@@ -195,14 +192,87 @@ public final class Pantalla extends Activity {
         t.setText(url);
         l.addView(t);
         mostrar(new AlertDialog.Builder(this).setTitle(R.string.anadir).setView(l).setNegativeButton(R.string.cancelar, null)
-            .setPositiveButton(R.string.descargar, (d, w) -> {
+            .setPositiveButton(R.string.continuar, (d, w) -> {
                 String u = enlace(t.getText());
-                if (u == null) { avisar(R.string.enlace_malo); return; }
-                recien = g.anadir(u, null);
-                refrescar();
-                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-                    requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 1);
+                if (u == null) avisar(R.string.enlace_malo); else ficha(u);
             }));
+    }
+
+    private void permisoAvisos() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 1);
+    }
+
+    /** Enseña qué es el archivo antes de descargarlo. No se baja nada hasta aceptar. */
+    private void ficha(String url) {
+        Motor.Estado e = new Motor.Estado(url);
+        Motor m = new Motor(e, 1, x -> { throw new java.io.IOException("Solo consulta"); });
+        LinearLayout l = caja();
+        TextView estado = new TextView(this);
+        estado.setText(R.string.consultando);
+        estado.setTextSize(16);
+        estado.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        l.addView(estado);
+        dato(l, R.string.ficha_sitio, Uri.parse(url).getHost());
+        android.widget.ScrollView s = new android.widget.ScrollView(this);
+        s.addView(l);
+        AlertDialog d = mostrar(new AlertDialog.Builder(this).setTitle(R.string.ficha).setView(s).setNegativeButton(R.string.cancelar, null)
+            .setPositiveButton(R.string.descargar, (x, w) -> { g.anadir(e); refrescar(); permisoAvisos(); }));
+        Button bajar = d.getButton(AlertDialog.BUTTON_POSITIVE);
+        bajar.setVisibility(View.GONE);
+        d.setOnDismissListener(x -> new Thread(m::parar, "consulta").start());
+        boolean red = g.hayRed(); // con «No usar datos móviles» tampoco se consulta con ellos
+        new Thread(() -> {
+            Motor.Fallo fallo = null;
+            try {
+                if (!red) throw new Motor.Fallo(Motor.Fallo.Tipo.RED, 0, "Sin red");
+                m.consultar();
+            } catch (Motor.Fallo x) { fallo = x;
+            } catch (java.io.IOException | RuntimeException x) { fallo = new Motor.Fallo(Motor.Fallo.Tipo.SERVIDOR, 0, String.valueOf(x.getMessage())); }
+            Motor.Fallo f = fallo;
+            h.post(() -> {
+                if (!d.isShowing() || isFinishing() || isDestroyed()) return;
+                if (f == null) {
+                    l.removeAllViews();
+                    dato(l, R.string.ficha_nombre, e.nombre);
+                    dato(l, R.string.ficha_tamano, e.total < 0 ? getString(R.string.ficha_sin_tamano) : tamano(this, e.total));
+                    dato(l, R.string.ficha_tipo, clase(e));
+                    dato(l, R.string.ficha_sitio, Uri.parse(url).getHost());
+                    bajar.setVisibility(View.VISIBLE);
+                } else if (f.tipo == Motor.Fallo.Tipo.PAGINA) {
+                    d.dismiss();
+                    buscar(url, null);
+                } else if (f.tipo == Motor.Fallo.Tipo.RED || pasajero(f.codigo)) {
+                    estado.setText(R.string.ficha_sin_datos);
+                    bajar.setVisibility(View.VISIBLE);
+                } else {
+                    estado.setText(error(f.tipo, f.codigo));
+                    estado.setTextColor(getColor(R.color.error));
+                    d.getButton(AlertDialog.BUTTON_NEGATIVE).setText(R.string.cerrar);
+                }
+            });
+        }, "consulta").start();
+    }
+
+    private void dato(LinearLayout l, int nombre, String valor) {
+        TextView t = new TextView(this);
+        android.text.SpannableStringBuilder s = new android.text.SpannableStringBuilder(getString(nombre));
+        s.setSpan(new android.text.style.ForegroundColorSpan(getColor(R.color.suave)), 0, s.length(), 0);
+        s.setSpan(new android.text.style.RelativeSizeSpan(.85f), 0, s.length(), 0);
+        t.setText(s.append('\n').append(valor));
+        t.setTextColor(getColor(R.color.texto));
+        t.setTextSize(16);
+        t.setPadding(0, dp(6), 0, dp(6));
+        l.addView(t);
+    }
+
+    /** «ZIP (application/zip)»: la extensión y lo que anuncia el servidor, si dice algo. */
+    private String clase(Motor.Estado e) {
+        String mime = e.tipo == null ? "" : e.tipo.split(";", 2)[0].trim().toLowerCase(java.util.Locale.ROOT);
+        if (mime.endsWith("/octet-stream") || mime.endsWith("/force-download") || mime.endsWith("/x-download")) mime = "";
+        int p = e.nombre.lastIndexOf('.');
+        String ext = p > 0 && e.nombre.substring(p + 1).matches("[A-Za-z0-9]{1,8}") ? e.nombre.substring(p + 1).toUpperCase(java.util.Locale.ROOT) : "";
+        return ext.isEmpty() ? mime.isEmpty() ? getString(R.string.ficha_sin_tipo) : mime : mime.isEmpty() ? ext : ext + " (" + mime + ")";
     }
 
     private NumberPicker numero(LinearLayout l, int texto, int max, int valor) {
@@ -279,7 +349,7 @@ public final class Pantalla extends Activity {
     }
 
     private void accion(Gestor.Descarga d) {
-        if (esPagina(d)) { buscar(d); return; }
+        if (esPagina(d)) { buscar(d.estado.url, d); return; }
         switch (d.fase) {
             case LISTA: abrir(d); break;
             case COLA: case BAJANDO: g.pausar(d); break;
@@ -306,7 +376,7 @@ public final class Pantalla extends Activity {
             case COLA: t.add(getString(g.hayRed() ? R.string.en_cola : g.soloWifi() ? R.string.esperando_wifi : R.string.esperando)); break;
             case PAUSADA: t.add(getString(R.string.pausada)); break;
             case LISTA: t.add(getString(R.string.completada)); break;
-            case ERROR: t.add(error(d)); break;
+            case ERROR: t.add(error(Motor.Fallo.Tipo.valueOf(d.error), d.codigo)); break;
             default:
                 int n = m == null ? 0 : m.activas();
                 if (n == 0) { t.add(getString(R.string.conectando)); break; }
@@ -319,12 +389,14 @@ public final class Pantalla extends Activity {
         return String.join(", ", t);
     }
 
-    private String error(Gestor.Descarga d) {
-        switch (Motor.Fallo.Tipo.valueOf(d.error)) {
+    private static boolean pasajero(int codigo) { return codigo == 408 || codigo == 429 || codigo >= 500; }
+
+    private String error(Motor.Fallo.Tipo tipo, int codigo) {
+        switch (tipo) {
             case SERVIDOR:
-                if (d.codigo == 401 || d.codigo == 403) return getString(R.string.error_permiso, d.codigo);
-                if (d.codigo == 404 || d.codigo == 410) return getString(R.string.error_no_existe, d.codigo);
-                if (d.codigo == 408 || d.codigo == 429 || d.codigo >= 500) return getString(R.string.error_pasajero, d.codigo);
+                if (codigo == 401 || codigo == 403) return getString(R.string.error_permiso, codigo);
+                if (codigo == 404 || codigo == 410) return getString(R.string.error_no_existe, codigo);
+                if (pasajero(codigo)) return getString(R.string.error_pasajero, codigo);
                 return getString(R.string.error_servidor);
             case PAGINA: return getString(R.string.error_pagina);
             case NEGADO: return getString(R.string.error_negado);

@@ -61,4 +61,14 @@
     <string name="pagina_vacia">No hay ningún archivo a la vista en esta página. Quizá pida iniciar sesión o cree los enlaces con JavaScript. Ábrela en el navegador, copia el enlace de descarga y pégalo aquí.</string>
     <string name="cerrar">Cerrar</string>
     <string name="capturar_copiado">Ofrecer el enlace copiado al abrir Raudal</string>
+    <string name="continuar">Continuar</string>
+    <string name="ficha">¿Descargar este archivo?</string>
+    <string name="consultando">Consultando el archivo…</string>
+    <string name="ficha_nombre">Nombre</string>
+    <string name="ficha_tamano">Tamaño</string>
+    <string name="ficha_tipo">Tipo</string>
+    <string name="ficha_sitio">Sitio</string>
+    <string name="ficha_sin_tamano">El servidor no lo indica</string>
+    <string name="ficha_sin_tipo">Desconocido</string>
+    <string name="ficha_sin_datos">No se pudieron consultar los datos del archivo. Si lo descargas, quedará en la lista y empezará cuando sea posible.</string>
 </resources>

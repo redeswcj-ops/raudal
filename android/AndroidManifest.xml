@@ -19,6 +19,16 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <!-- Firefox y otros navegadores buscan así un gestor de descargas: dirección web con el tipo del archivo.
+                 Sin tipo no se responde, para no aparecer como navegador al abrir enlaces normales. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
         </activity>
         <service android:name=".Servicio" android:exported="false" android:foregroundServiceType="dataSync" />
     </application>

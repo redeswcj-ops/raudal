@@ -145,6 +145,20 @@ public final class PruebaMotor {
             try { motor(new Motor.Estado(base + "/pagina/5wi3UEUQ"), 4, nuevo()).bajar(); throw new AssertionError("no avisó"); } catch (Motor.Fallo x) { igual(x.tipo, Motor.Fallo.Tipo.PAGINA); }
             File f = nuevo(); cierto(motor(new Motor.Estado(base + "/pagina/indice.html"), 4, f).bajar(), "no guardó una página pedida"); igual(f.length(), 2L);
         });
+        caso("consulta los datos sin descargar", () -> {
+            freno = 5;
+            Motor.Estado e = new Motor.Estado(base + "/r");
+            motor(e, 8, nuevo()).consultar();
+            igual(e.nombre, "final.bin"); igual(e.total, (long) DATOS.length); igual(e.recibido(), 0L); igual(peticiones.get(), 1);
+            Thread.sleep(300); cierto(servido.get() < DATOS.length / 2, "descargó " + servido); freno = 0;
+            File f = nuevo(); cierto(motor(e, 4, f).bajar(), "no terminó tras consultar"); completo(f);
+            rangos = false; tamano = false; e = new Motor.Estado(base + "/f/x"); motor(e, 1, nuevo()).consultar(); igual(e.total, -1L);
+            for (Object[] x : new Object[][] { { "/no", Motor.Fallo.Tipo.SERVIDOR, 404 }, { "/pagina/x", Motor.Fallo.Tipo.PAGINA, 200 } })
+                try { motor(new Motor.Estado(base + x[0]), 1, nuevo()).consultar(); throw new AssertionError(x[0]); } catch (Motor.Fallo y) { igual(y.tipo, x[1]); igual(y.codigo, x[2]); }
+            limite = 0;
+            try { motor(new Motor.Estado(base + "/f/x"), 1, nuevo()).consultar(); throw new AssertionError("503"); } catch (Motor.Fallo y) { igual(y.codigo, 503); }
+            try { motor(new Motor.Estado("http://127.0.0.1:1/x"), 1, nuevo()).consultar(); throw new AssertionError("sin red"); } catch (Motor.Fallo y) { igual(y.tipo, Motor.Fallo.Tipo.RED); }
+        });
         caso("encuentra los archivos de una página", () -> {
             StringBuilder t = new StringBuilder();
             for (Pagina.Archivo z : Pagina.buscar("<img src='/logo.png'><a href=\"/inicio\">x</a><a href=\"b/v%C3%ADdeo 1.mp4#t\">v</a><a href=/bajar.php?id=1&amp;f=manual.pdf>m</a>"

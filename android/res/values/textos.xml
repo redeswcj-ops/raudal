@@ -61,4 +61,14 @@
     <string name="pagina_vacia">There are no visible files on this page. It may require signing in or build its links with JavaScript. Open it in the browser, copy the download link and paste it here.</string>
     <string name="cerrar">Close</string>
     <string name="capturar_copiado">Offer the copied link when opening Raudal</string>
+    <string name="continuar">Continue</string>
+    <string name="ficha">Download this file?</string>
+    <string name="consultando">Checking the file…</string>
+    <string name="ficha_nombre">Name</string>
+    <string name="ficha_tamano">Size</string>
+    <string name="ficha_tipo">Type</string>
+    <string name="ficha_sitio">Site</string>
+    <string name="ficha_sin_tamano">The server does not say</string>
+    <string name="ficha_sin_tipo">Unknown</string>
+    <string name="ficha_sin_datos">The file details could not be checked. If you download it, it stays in the list and starts when possible.</string>
 </resources>

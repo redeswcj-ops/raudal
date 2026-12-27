@@ -145,9 +145,14 @@ final class Gestor {
 
     // Órdenes de la pantalla. Se llaman con la app a la vista, así que el servicio puede arrancar.
     Descarga anadir(String url, String origen) {
+        Motor.Estado e = new Motor.Estado(url);
+        e.origen = origen;
+        return anadir(e);
+    }
+
+    Descarga anadir(Motor.Estado e) {
         Descarga d = new Descarga();
-        d.estado = new Motor.Estado(url);
-        d.estado.origen = origen;
+        d.estado = e;
         synchronized (lista) { d.id = ++ultimo; lista.add(0, d); }
         arrancar();
         orden.execute(() -> { guardar(); planificar(); });

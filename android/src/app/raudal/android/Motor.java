@@ -53,6 +53,7 @@ final class Motor {
         final String url;
         volatile String origen; // página donde estaba el enlace: muchos servidores la exigen
         volatile String nombre;
+        volatile String tipo; // el que anuncia el servidor; solo se usa en la ficha
         volatile String validador = "";
         volatile long total = -1;
         volatile boolean rangos;
@@ -103,6 +104,21 @@ final class Motor {
     }
 
     int activas() { synchronized (e.partes) { return vivos; } }
+
+    /** Pregunta el nombre, el tamaño y el tipo, que quedan en el estado, sin descargar ni reintentar. */
+    void consultar() throws IOException {
+        try {
+            cerrar(preguntar());
+        } catch (Fallo x) {
+            throw x;
+        } catch (Rechazo x) {
+            throw new Fallo(Fallo.Tipo.SERVIDOR, x.codigo, x.getMessage());
+        } catch (IOException x) {
+            throw new Fallo(Fallo.Tipo.RED, 0, String.valueOf(x.getMessage()));
+        } finally {
+            cerrarTodas();
+        }
+    }
 
     /** Vuelve con true si terminó y con false si se paró. */
     boolean bajar() throws IOException {
@@ -203,6 +219,7 @@ final class Motor {
             e.total = total;
             e.rangos = rangos;
             e.validador = validador;
+            e.tipo = c.getContentType();
             if (e.nombre == null) e.nombre = directa != null && directa.nombre != null ? limpio(directa.nombre) : nombre(c.getHeaderField("Content-Disposition"), c.getURL());
             urlFinal = c.getURL().toString();
             return c;

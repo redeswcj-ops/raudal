@@ -97,7 +97,7 @@ No entran las emisiones en directo, los vídeos con DRM ni los sitios que solo e
 
 ## Fase 7. Versión definitiva (1.0)
 
-1. No añadir funciones: solo corregir. Única excepción, pedida el 27 de diciembre de 2026: buscar archivos al pegar una página web, capturar los enlaces copiados, los módulos de MediaFire, Google Drive, Dropbox, SharePoint y transfer.it, y pasar a JDownloader las páginas donde Raudal no encuentra nada.
+1. No añadir funciones: solo corregir. Única excepción, pedida el 27 de diciembre de 2026: buscar archivos al pegar una página web, capturar los enlaces copiados, los módulos de MediaFire, Google Drive, Dropbox, SharePoint y transfer.it, pasar a JDownloader las páginas donde Raudal no encuentra nada y, en Android, la ficha antes de descargar y recibir las descargas del navegador.
 2. Usarla a diario durante dos semanas en lugar de IDM: del 27 de diciembre de 2026 al 10 de enero de 2027, con la 0.12.
 3. Detección de amenazas de Defender: comprobada con el archivo EICAR y corregida. Kerberos queda sin probar: no hay un dominio disponible.
 4. Firma digital del instalador: decidido, la 1.0 sale sin firma por ahora. Windows puede mostrar un aviso al abrirlo.
