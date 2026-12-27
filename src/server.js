@@ -14,14 +14,15 @@ import { report, watch } from './report.js';
 import { crawl } from './crawl.js';
 import { isVideo } from './manifest.js';
 import { lookVideo, videoName } from './video.js';
-import { categoryOf, isHttp, isLink, nameFromHeaders, nameFromUrl, parseUrls } from './util.js';
+import { categoryOf, isHttp, isLink, isMagnet, nameFromHeaders, nameFromUrl, parseUrls } from './util.js';
 
-export const VERSION = '0.10.0';
+export const VERSION = '0.11.0';
 export const PORT = Number(process.env.ADM_PORT) || 17890;
 // La carpeta y el identificador de /api/ping conservan el nombre anterior: así siguen valiendo los datos guardados.
 export const DATA = process.env.ADM_DATA || (process.platform === 'win32'
   ? path.join(process.env.LOCALAPPDATA, 'AdministradorDeDescargas')
   : path.join(os.homedir(), '.local', 'share', 'administrador-de-descargas'));
+const TORRENT = ['qbittorrent', 'aria2']; // gestores que entienden enlaces magnet
 // El navegador fija el Origin. Este ID sale de la clave pública de extension/manifest.json; aquí se añaden también los que asignen las tiendas.
 const EXTENSIONS = ['chrome-extension://mkeghaiggmlegoefaaloenlomfkicmma'];
 const EXTENSION_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'extension');
@@ -73,6 +74,7 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
     clearInterval(t1); clearInterval(t2); clearTimeout(t3); clearInterval(t4);
     updater.close();
     remote.stop();
+    providers.close();
     grabbing?.ac.abort();
     await mgr.close();
     for (const c of clients) c.end();
@@ -141,16 +143,25 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
 
   async function api([root, id, action], b) {
     if (root === 'downloads' && !id) {
-      const urls = Array.isArray(b.urls) ? b.urls : parseUrls(b.text);
+      let urls = Array.isArray(b.urls) ? b.urls : parseUrls(b.text);
       if (!urls.length) throw new Error('No hay ningún enlace válido');
+      const count = urls.length, magnets = TORRENT.includes(b.target) ? [] : urls.filter(isMagnet);
+      if (magnets.length) { // el motor propio no baja torrents: van al gestor conectado que sí puede
+        await providers.refresh();
+        const id = TORRENT.find(x => providers.state[x].online);
+        if (!id) throw new Error('Los enlaces magnet necesitan qBittorrent, aria2 o Motrix: conecta uno en Ajustes');
+        for (const u of magnets) await providers.act(id, 'add', u);
+        urls = urls.filter(u => !isMagnet(u));
+        if (!urls.length) return { added: count };
+      }
       if (b.target && b.target !== 'own') {
         for (const u of urls) await providers.act(b.target, 'add', u);
-        return { added: urls.length };
+        return { added: count };
       }
       const one = urls.length === 1;
       if (!one && b.checksum) throw new Error('La suma de verificación solo vale para un enlace');
       await mgr.batch(() => { for (const u of urls) mgr.add({ ...b, url: u, name: one ? b.name : '' }); });
-      return { added: urls.length };
+      return { added: count };
     }
     if (root === 'downloads') {
       if (id === 'all') {

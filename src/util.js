@@ -50,8 +50,9 @@ export function uniquePath(dir, name, taken = () => false) {
 /** Extrae URLs de texto libre, listas .txt o exportaciones .ef2 de IDM; expande rangos [01-20]. */
 export function parseUrls(text) {
   const out = new Set();
-  for (const m of String(text).matchAll(/(?:https?|ftp(?:s|es)?):\/\/[^\s<>"']+/gi)) {
-    for (const u of expandRange(m[0])) if (isLink(u)) out.add(u);
+  for (const m of String(text).matchAll(/(?:(?:https?|ftp(?:s|es)?):\/\/|magnet:\?)[^\s<>"']+/gi)) {
+    if (isMagnet(m[0])) out.add(m[0]);
+    else for (const u of expandRange(m[0])) if (isLink(u)) out.add(u);
   }
   return [...out];
 }
@@ -73,6 +74,9 @@ export function isHttp(u) {
 export function isLink(u) {
   try { return /^(https?|ftps?|ftpes):$/.test(new URL(u).protocol); } catch { return false; }
 }
+
+/** Enlace de torrent: no lo descarga el motor propio, solo qBittorrent, aria2 o Motrix. */
+export const isMagnet = u => /^magnet:\?/i.test(u);
 
 export const HASHES = { 32: 'md5', 40: 'sha1', 64: 'sha256', 128: 'sha512' };
 export function parseChecksum(s) {

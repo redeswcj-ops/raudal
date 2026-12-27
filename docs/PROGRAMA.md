@@ -99,7 +99,7 @@ No entran las emisiones en directo, los vídeos con DRM ni los sitios que solo e
 
 1. No añadir funciones: solo corregir.
 2. Usarla a diario durante dos semanas en lugar de IDM.
-3. Comprobar aria2 y Motrix, la detección de amenazas de Defender y, si hay un dominio disponible, Kerberos.
+3. Detección de amenazas de Defender: comprobada con el archivo EICAR y corregida. Falta Kerberos, si hay un dominio disponible.
 4. Decidir sobre la firma digital del instalador. SignPath Foundation es gratis para código abierto, aunque pide cierta reputación; Microsoft y Certum son de pago. Sin firma, Windows puede mostrar un aviso al abrirlo.
 5. Repetir la comparación con IDM y publicar la 1.0.
 
@@ -112,7 +112,7 @@ No entran las emisiones en directo, los vídeos con DRM ni los sitios que solo e
 - Con 5000 descargas, la ventana abre en 1,0 s (0,9 s en la 0.9).
 - El mando explica que «Renovar enlace» está en la ventana del PC.
 
-Las dos semanas de uso empiezan cuando la 0.10 esté publicada e instalada.
+La 0.10 podía dar por limpio un archivo con una amenaza (corregido en la 0.11), así que las dos semanas de uso empiezan cuando la 0.11 esté publicada e instalada.
 
 ## Fuera de la 1.0
 

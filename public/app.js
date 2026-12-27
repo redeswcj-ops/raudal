@@ -298,6 +298,8 @@ function add(text = '') {
   ta.onchange = async () => {
     const u = ta.value.trim();
     info.textContent = ''; choice.replaceChildren(); video = null;
+    const sel = $('dlg').querySelector('[name=target]'), torrent = targets.find(([id]) => ['qbittorrent', 'aria2'].includes(id));
+    if (/^magnet:/i.test(u) && torrent && sel.value === 'own') sel.value = torrent[0];
     if (!/^(https?|ftp(s|es)?):\/\/\S+$/i.test(u) || /\[\d+-\d+\]/.test(u)) return;
     info.textContent = t('Consultando el archivo');
     try {
@@ -467,7 +469,7 @@ $('limit').onchange = run(() => post('settings', { limit: $('limit').value * 102
 $('search').oninput = render;
 $('moreBtn').onclick = () => { const first = shown; shown += PAGE; render(); $('list').children[first]?.querySelector('button')?.focus(); };
 $('dlg').addEventListener('close', () => document.body.append(note));
-const LINK = /(https?|ftp(s|es)?):\/\//i;
+const LINK = /(https?|ftp(s|es)?):\/\/|magnet:\?/i;
 addEventListener('paste', e => { if ($('dlg').open || /INPUT|TEXTAREA/.test(e.target.tagName)) return; const s = e.clipboardData.getData('text'); if (LINK.test(s)) add(s); });
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); const s = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text'); if (LINK.test(s)) add(s); });

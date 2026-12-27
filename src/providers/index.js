@@ -17,12 +17,15 @@ export class Providers {
     await Promise.all(Object.keys(impl).map(async id => {
       const cfg = this.settings.providers[id], s = this.state[id];
       s.enabled = cfg.enabled;
+      if (!cfg.enabled) impl[id].stop?.();
       if (!cfg.enabled) return Object.assign(s, { online: false, error: null, items: [] });
       try { Object.assign(s, { items: await impl[id].list(cfg), online: true, error: null }); }
       catch (e) { Object.assign(s, { online: false, items: [], error: e.expected ? e.message : 'No responde. Comprueba que esté abierto y con su API activada.' }); }
     }));
     this.#busy = false;
   }
+
+  close() { for (const p of Object.values(impl)) p.stop?.(); }
 
   async act(id, action, arg) {
     const cfg = this.settings.providers[id];

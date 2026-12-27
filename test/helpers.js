@@ -8,12 +8,14 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 export const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'adm-'));
 export const sha = b => crypto.createHash('sha256').update(b).digest('hex');
-export async function until(f, ms = 15000) {
+/** El margen es amplio porque, con toda la batería a la vez, cada volcado al disco puede tardar segundos. */
+export async function until(f, ms = 45000) {
   const t = Date.now();
   while (!await f()) { if (Date.now() - t > ms) throw new Error('tiempo agotado'); await sleep(20); }
 }
 export async function listen(handler) {
   const s = http.createServer(handler);
+  s.on('upgrade', (q, sock) => { if (s.listenerCount('upgrade') === 1) sock.destroy(); }); // sin WebSocket salvo que la prueba lo ponga
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   return { s, url: `http://127.0.0.1:${s.address().port}`, close: () => { s.close(); s.closeAllConnections(); } };
 }

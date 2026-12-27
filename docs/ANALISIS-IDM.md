@@ -42,7 +42,8 @@ Esta aplicación reparte de otra forma: mide la velocidad de cada conexión y ay
 ## Probado con programas reales
 
 - **qBittorrent 5.3.1 y JDownloader 2**, en perfiles aparte: añadir, listar, pausar, reanudar y quitar. La prueba con JDownloader descubrió que una descarga en pausa se mostraba «en cola»; está corregido.
-- **Microsoft Defender**: un archivo limpio y uno que no puede analizar.
+- **aria2 1.37.0 y Motrix 2.7.2**: lo mismo, más un torrent desde su magnet. La prueba descubrió que Motrix borra de su motor cada descarga en cuanto termina o falla y desaparecía de la lista; ahora se escuchan sus avisos y se queda con su resultado.
+- **Microsoft Defender**: un archivo limpio, uno que no puede analizar y el archivo de prueba EICAR, suelto y dentro de un ZIP. La prueba descubrió que Defender limpiaba la amenaza por su cuenta y respondía como si no hubiera nada; ahora solo avisa, y Raudal no entrega el archivo.
 - **Chrome, Edge y Brave**: la extensión captura la descarga y la pasa a la aplicación.
 
 ## Medición

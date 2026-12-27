@@ -68,7 +68,7 @@ test('una conexión que se queda muda se corta y se repite', async t => {
 test('un servidor sin reanudación que siempre corta termina en error, no en un bucle', async t => {
   const srv = await server(t, { ranges: false, cut: (id, sent) => sent > 1e6 }), { m } = await manager(t, { retries: 2 }, { retryMs: 5 });
   const d = m.add({ url: srv.url + '/c.zip' });
-  await until(() => d.state === 'error' && d.tries > 5, 40000);
+  await until(() => d.state === 'error' && d.tries > 5, 90000);
   assert.equal(d.state, 'error');
   assert.ok(srv.log.length <= 20, 'peticiones: ' + srv.log.length);
   assert.ok(!fs.existsSync(d.path));
@@ -76,7 +76,7 @@ test('un servidor sin reanudación que siempre corta termina en error, no en un 
 test('sin reanudación, cortar cada vez un poco más tarde no cuenta como avance', async t => {
   const srv = await server(t, { ranges: false, cut: (id, sent) => sent > 1e6 + id * 70000 }), { m } = await manager(t, { retries: 2 }, { retryMs: 5 });
   const d = m.add({ url: srv.url + '/c2.zip' });
-  await until(() => d.state === 'error' && d.tries > 5, 40000);
+  await until(() => d.state === 'error' && d.tries > 5, 90000);
   assert.equal(d.state, 'error');
   // El avance real, de vez en cuando, sí renueva los intentos; sin el margen no terminaría.
   assert.ok(srv.log.length <= 30, 'peticiones: ' + srv.log.length);

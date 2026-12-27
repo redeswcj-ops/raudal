@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { Manager } from '../src/manager.js';
 import { serve } from '../src/server.js';
@@ -170,12 +171,16 @@ test('antivirus: la amenaza no se entrega; el código de salida decide', async t
   t.after(srv.close);
   const { m, dir } = manager(t, { antivirus: 'defender' });
   const fake = path.join(dir, 'av.cjs'); // hace de MpCmdRun: 2 = amenaza
-  fs.writeFileSync(fake, 'const f = process.argv.at(-1); if (f.includes("raro")) console.log("CmdTool: Failed with hr = 0x80508023."); process.exitCode = /malo|raro/.test(f) ? 2 : 0');
+  fs.writeFileSync(fake, 'const f = process.argv.at(-1); if (f.includes("raro")) console.log("CmdTool: Failed with hr = 0x80508023."); if (f.includes("borrado")) require("fs").rmSync(f); if (f.includes("recortado")) require("fs").truncateSync(f, 9); process.exitCode = /malo|raro/.test(f) ? 2 : 0');
   m.ctx.scanner = [process.execPath, fake];
   const bad = m.add({ url: srv.url + '/malo.bin' }), ok = m.add({ url: srv.url + '/bueno.bin' }), odd = m.add({ url: srv.url + '/raro.bin' });
   await until(settled(bad)); await until(settled(ok));
   assert.equal(bad.errorCode, 'virus'); assert.ok(!fs.existsSync(bad.path));
   good(ok); assert.equal(ok.scan, 'clean');
+  for (const n of ['borrado', 'recortado']) { // el antivirus lo retira o lo recorta y responde «limpio»
+    const x = m.add({ url: `${srv.url}/${n}.bin` });
+    await until(settled(x)); assert.equal(x.errorCode, 'virus', n); assert.ok(!fs.existsSync(x.path));
+  }
   await until(settled(odd)); good(odd); assert.equal(odd.scan, 'failed');
   assert.equal(await scan('x', undefined, ['no-existe.exe']), 'failed');
 });
@@ -185,6 +190,17 @@ test('Microsoft Defender real: un archivo inofensivo sale limpio y uno que falta
   fs.writeFileSync(f, 'hola');
   assert.equal(await scan(f.replaceAll('\\', '/')), 'clean');
   assert.equal(await scan(path.join(dir, 'falta.txt')), 'failed');
+});
+test('Microsoft Defender real: detecta el archivo de prueba EICAR, suelto o comprimido, y no lo toca', { skip: process.platform !== 'win32' || !!process.env.CI }, async t => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // Texto estándar e inofensivo. Va en trozos para que ningún antivirus señale este código.
+  const eicar = Buffer.from(['X5O!P%@AP[4\\PZX54(P^)7CC)7}$', 'EICAR-STANDARD-', 'ANTIVIRUS-TEST-FILE!', '$H+H*'].join(''));
+  for (const [n, b] of [['a.com.part', eicar], ['b.gz.part', zlib.gzipSync(eicar)]]) {
+    const f = path.join(dir, n);
+    fs.writeFileSync(f, b);
+    assert.equal(await scan(f), 'threat', n);
+  }
 });
 for (const [name, origin] of [['Firefox', 'moz-extension://' + crypto.randomUUID()], ['una tienda de Chromium', 'chrome-extension://' + 'abcdefghijklmnop'.repeat(2)]]) test(`Extensión de ${name}: necesita permiso del usuario una sola vez`, async t => {
   const dir = tmp(), a = await serve({ port: 0, data: path.join(dir, 'datos') });

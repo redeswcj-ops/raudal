@@ -158,5 +158,6 @@ test('nombres, enlaces y sumas', () => {
   assert.equal(nameFromHeaders({ 'content-disposition': "attachment; filename*=UTF-8''a%C3%B1o%2F..%2Fx.pdf" }, 'http://a/b'), 'x.pdf');
   assert.equal(nameFromHeaders({ 'content-disposition': `attachment; filename="${Buffer.from('año.pdf').toString('latin1')}"` }, 'http://a/b'), 'año.pdf');
   assert.deepEqual(parseUrls('<\nhttp://a/x[08-10].jpg\nreferer: x\n>'), ['http://a/x08.jpg', 'http://a/x09.jpg', 'http://a/x10.jpg']);
+  assert.deepEqual(parseUrls('magnet:?xt=urn:btih:ab&dn=Serie%20[01-20]\nmagnet:roto'), ['magnet:?xt=urn:btih:ab&dn=Serie%20[01-20]']);
   assert.throws(() => parseChecksum('xyz'));
 });

@@ -99,6 +99,86 @@ test('aria2: lista, clave y órdenes', async t => {
   assert.ok(log.some(l => JSON.stringify(l) === '["aria2.addUri","token:k",["http://a/b.zip"]]'));
 });
 
+test('aria2: lo que Motrix borra al terminar o fallar sigue en la lista', async t => {
+  const a = await app(t), log = [], socks = []; let tasks = {}, keep = false;
+  const T = (gid, o) => ({ gid, status: 'active', totalLength: '9', completedLength: '3', downloadSpeed: '1', dir: 'D:/x', files: [{ path: 'D:/x/' + gid + '.zip', uris: [{ uri: 'http://a/' + gid }] }], ...o });
+  const r = await listen(async (req, res) => {
+    const { method, params } = JSON.parse(await read(req)), m = method.slice(6); params.shift(); const gid = params[0]; log.push([m, ...params]);
+    const by = f => Object.values(tasks).filter(f);
+    if (['remove', 'removeDownloadResult', 'tellStatus'].includes(m) && !tasks[gid]) return res.end('{"error":{"message":"not found"}}');
+    if (m === 'removeDownloadResult') delete tasks[gid];
+    res.end(JSON.stringify({ result: m === 'tellActive' ? by(x => x.status === 'active') : m === 'tellStopped' ? by(x => x.status !== 'active') : m === 'tellWaiting' ? [] : 'nuevo' }));
+  });
+  // WebSocket mínimo: contesta a tellStatus y, como el motor de Motrix, solo avisa a quien ya ha dado la clave.
+  const send = (sock, o) => { const b = Buffer.from(JSON.stringify(o)); sock.write(Buffer.concat([Buffer.from([0x81, 126, b.length >> 8, b.length & 255]), b])); };
+  r.s.on('upgrade', (q, sock) => {
+    socks.push(sock); sock.on('error', () => {});
+    sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + crypto.createHash('sha1').update(q.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64') + '\r\n\r\n');
+    sock.on('data', b => {
+      if ((b[0] & 15) !== 1) return sock.end();
+      const n = b[1] & 127, at = n === 126 ? 4 : 2, mask = b.subarray(at, at + 4), m = JSON.parse(Buffer.from(b.subarray(at + 4)).map((x, i) => x ^ mask[i % 4]).toString()), gid = m.params.at(-1);
+      if (m.params[0] === 'token:k') sock.known = true;
+      send(sock, tasks[gid] ? { id: m.id, result: tasks[gid] } : { id: m.id, error: { message: 'not found' } });
+      if (!keep) delete tasks[gid];
+    });
+  });
+  t.after(() => { socks.forEach(s => s.destroy()); r.close(); });
+  const list = async () => { await a.providers.refresh(); return a.providers.state.aria2.items.map(i => [i.name, i.state, i.done, i.note]); };
+  const end = async (method, gid) => { if (socks[0].known) send(socks[0], { method, params: [{ gid }] }); await new Promise(r => setTimeout(r, 60)); };
+  tasks = { bien: T('bien'), mal: T('mal'), tarde: T('tarde') };
+  a.mgr.setSettings({ providers: { aria2: { enabled: true, url: r.url + '/jsonrpc', password: 'k' } } });
+  await list(); await until(() => socks[0]?.known);
+  await new Promise(r => setTimeout(r, 60));
+
+  tasks.bien = T('bien', { status: 'complete', completedLength: '9' }); await end('aria2.onDownloadComplete', 'bien');
+  tasks.mal = T('mal', { status: 'error', errorMessage: 'Resource not found' }); await end('aria2.onDownloadError', 'mal');
+  delete tasks.tarde; await end('aria2.onDownloadComplete', 'tarde'); // ya no estaba: vale lo último que se vio
+  tasks.meta = T('meta', { status: 'complete', followedBy: ['x'] }); await end('aria2.onDownloadComplete', 'meta');
+  assert.deepEqual(tasks, {});
+  assert.deepEqual(await list(), [['bien.zip', 'done', 9, ''], ['mal.zip', 'error', 3, 'Resource not found'], ['tarde.zip', 'done', 9, '']]);
+
+  assert.equal((await a.post('providers/aria2/resume', { arg: 'mal' })).status, 200); // una fallida se vuelve a pedir
+  assert.deepEqual(log.filter(l => l[0] === 'addUri'), [['addUri', ['http://a/mal'], { dir: 'D:/x' }]]);
+  assert.equal((await a.post('providers/aria2/remove', { arg: 'bien' })).status, 200);
+  assert.deepEqual((await list()).map(i => i[0]), ['tarde.zip']);
+
+  keep = true; // aria2 normal la conserva: no sale repetida y, si se borra allí, desaparece aquí
+  tasks.fija = T('fija', { status: 'complete', completedLength: '9' }); await end('aria2.onDownloadComplete', 'fija');
+  assert.deepEqual((await list()).map(i => i[0]).sort(), ['fija.zip', 'tarde.zip']);
+  await new Promise(r => setTimeout(r, 1100)); await list(); tasks = {};
+  assert.deepEqual((await list()).map(i => i[0]), ['tarde.zip']);
+});
+
+test('aria2: quitar espera a que un torrent se pare', async t => {
+  const a = await app(t); let tries = 0, gone = false;
+  const r = await listen(async (req, res) => {
+    const { method: m } = JSON.parse(await read(req)), fail = { error: { message: 'no' } };
+    if (m === 'aria2.removeDownloadResult') return res.end(JSON.stringify(++tries < 3 ? fail : (gone = true, { result: 'OK' })));
+    res.end(JSON.stringify(m === 'aria2.tellActive' && !gone ? { result: [{ gid: 'g', status: 'active', seeder: 'true', files: [] }] } : { result: m.includes('tell') ? [] : 'g' }));
+  });
+  t.after(r.close);
+  a.mgr.setSettings({ providers: { aria2: { enabled: true, url: r.url + '/jsonrpc' } } });
+  assert.equal((await a.post('providers/aria2/remove', { arg: 'g' })).status, 200);
+  assert.equal(tries, 3);
+  assert.deepEqual(a.providers.state.aria2.items, []);
+});
+test('un magnet va al gestor de torrents conectado y nunca al motor propio', async t => {
+  const a = await app(t), log = [], M = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=x', tell = (gid, o) => ({ gid, status: 'complete', totalLength: '9', completedLength: '9', downloadSpeed: '0', files: [{ path: gid }], ...o });
+  const no = await a.post('downloads', { text: M });
+  assert.equal(no.status, 400);
+  assert.match((await no.json()).error, /magnet/);
+  const r = await listen(async (req, res) => {
+    const m = JSON.parse(await read(req)); if (m.method === 'aria2.addUri') log.push(m.params[0][0]);
+    res.end(JSON.stringify({ result: m.method === 'aria2.tellActive' ? [tell('comparte', { status: 'active', seeder: 'true' })] : m.method === 'aria2.tellStopped' ? [tell('metadatos', { followedBy: ['comparte'] })] : m.method.includes('tell') ? [] : 'g' }));
+  });
+  t.after(r.close);
+  a.mgr.setSettings({ providers: { aria2: { enabled: true, url: r.url + '/jsonrpc' } } });
+  assert.equal((await (await a.post('downloads', { text: M + '\nhttp://127.0.0.1:9/b.zip', target: 'own' })).json()).added, 2);
+  assert.deepEqual(log, [M]);
+  assert.deepEqual([...a.mgr.items.values()].map(x => x.d.url), ['http://127.0.0.1:9/b.zip']);
+  assert.deepEqual(a.providers.state.aria2.items.map(i => [i.id, i.state]), [['comparte', 'done']]);
+});
+
 test('La extensión consulta un vídeo con su sesión y lo añade con lo elegido', async t => {
   const seen = [], page = await listen((q, s) => {
     seen.push([q.url, q.headers.cookie, q.headers.referer]);

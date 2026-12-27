@@ -107,7 +107,7 @@ test('matar el programa a media descarga, varias veces, no daña el archivo', as
     const m = new Manager(process.argv[1]);
     if (!m.items.size) { m.setSettings({ dir: process.argv[2], connections: 6 }); m.add({ url: process.argv[3] }); }
     setInterval(() => m.checkpoint(), 60);
-    setInterval(() => { const [x] = m.items.values(); process.stdout.write(x.d.state + ' ' + x.done + '\\n'); }, 30);`;
+    setInterval(() => { const [x] = m.items.values(); process.stdout.write(x.d.state + ' ' + x.done + ' ' + (x.d.error ?? '').replaceAll(' ', '_') + ' ' + (x.d.retryAt ?? '') + '\\n'); }, 30);`;
   t.after(() => { srv.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10 }); });
   let last = 0;
   for (let i = 0; i < 6; i++) {
@@ -115,7 +115,7 @@ test('matar el programa a media descarga, varias veces, no daña el archivo', as
     const p = spawn(process.execPath, ['--input-type=module', '-e', code, path.join(dir, 'datos'), dir, srv.url + '/g.zip'], { stdio: ['ignore', 'pipe', 'inherit'] });
     let out = ''; p.stdout.on('data', b => { out += b; });
     const now = () => out.trim().split('\n').at(-1).split(' ');
-    await until(() => i === 5 ? now()[0] === 'done' : +now()[1] > last + 2e5);
+    await until(() => i === 5 ? now()[0] === 'done' : +now()[1] > last + 2e5).catch(e => { throw new Error(`${e.message} en la vuelta ${i}: ${now().join(' ')}`); });
     last = +now()[1];
     const gone = new Promise(r => p.on('exit', r));
     p.kill('SIGKILL'); await gone;
