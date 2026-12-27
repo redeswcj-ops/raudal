@@ -2,9 +2,11 @@ package app.raudal.android;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Outline;
 import android.graphics.Paint;
 import android.util.AttributeSet;
 import android.view.View;
+import android.view.ViewOutlineProvider;
 import java.util.Collections;
 import java.util.List;
 
@@ -18,6 +20,10 @@ public final class Barra extends View {
         super(c, a);
         fondo.setColor(c.getColor(R.color.linea));
         lleno.setColor(c.getColor(R.color.acento));
+        setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), v.getHeight() / 2f); }
+        });
+        setClipToOutline(true);
     }
 
     void poner(List<long[]> partes, long total) { this.partes = partes; this.total = total; invalidate(); }

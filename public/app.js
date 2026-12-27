@@ -1,5 +1,6 @@
 import { t, setLang, lang, LANGS } from './i18n.js';
 import { svg } from './qr.js';
+import { icon } from './iconos.js';
 
 const $ = id => document.getElementById(id);
 let S = { downloads: [], providers: [], settings: {} }, filter = 'all', source = 'own';
@@ -94,10 +95,10 @@ const copyReport = run(async p => {
 function buttons(box, list) {
   const old = new Map([...box.children].map(e => [e.dataset.k, e]));
   let prev = null;
-  for (const { k, text, note, pressed, title = '', go } of list) {
-    const e = old.get(k) ?? h('button', { 'data-k': k }, h('span'), ' ', h('small'));
+  for (const { k, text, note, pressed, title = '', sign, go } of list) {
+    const e = old.get(k) ?? h('button', { 'data-k': k }, icon(sign), h('span'), ' ', h('small'));
     old.delete(k);
-    set(e.children[0], text); set(e.children[1], String(note));
+    set(e.querySelector('span'), text); set(e.querySelector('small'), String(note));
     e.setAttribute('aria-pressed', pressed);
     if (e.title !== title) e.title = title;
     e.onclick = go;
@@ -142,10 +143,11 @@ function render() {
   const count = {};
   for (const d of S.downloads) { const a = LIVE.includes(d.state) ? 'active' : d.state; count[a] = (count[a] ?? 0) + 1; count['c:' + d.category] = (count['c:' + d.category] ?? 0) + 1; }
   count.all = S.downloads.length;
-  buttons($('filters'), FILTERS.filter(([k]) => !k.startsWith('c:') || count[k] || filter === k).map(([k, label]) => ({ k, text: t(label), note: count[k] || '', pressed: own && filter === k, go: () => { source = 'own'; filter = k; render(); } })));
-  buttons($('sources'), S.providers.map(p => ({ k: p.id, text: p.name, note: !p.enabled ? t('conectar') : p.online ? p.items.length : t('sin conexión'), title: t(p.error || ''), pressed: source === p.id, go: () => p.enabled ? (source = p.id, render()) : settings() })));
+  buttons($('filters'), FILTERS.filter(([k]) => !k.startsWith('c:') || count[k] || filter === k).map(([k, label]) => ({ k, text: t(label), note: count[k] || '', sign: k.replace('c:', ''), pressed: own && filter === k, go: () => { source = 'own'; filter = k; render(); } })));
+  buttons($('sources'), S.providers.map(p => ({ k: p.id, text: p.name, note: !p.enabled ? t('conectar') : p.online ? p.items.length : t('sin conexión'), title: t(p.error || ''), sign: 'manager', pressed: source === p.id, go: () => p.enabled ? (source = p.id, render()) : settings(p.id) })));
 
   if (view !== source + filter + q) { view = source + filter + q; shown = PAGE; $('list').scrollTop = 0; }
+  set($('view'), own ? t(FILTERS.find(([k]) => k === filter)[1]) : S.providers.find(p => p.id === source)?.name ?? '');
   const found = all.filter(d => (!own || match(d, filter)) && (!q || (d.name || d.url || '').toLowerCase().includes(q))).reverse(), show = found.slice(0, shown);
   $('more').hidden = found.length <= shown;
   set($('moreText'), t('Se muestran {0} de {1}.', show.length, found.length));
@@ -157,8 +159,8 @@ function render() {
     seen.add(key);
     let r = rows.get(key);
     if (!r) {
-      r = { li: h('li', { className: 'row' }), name: h('div', { className: 'name' }), meta: h('div', { className: 'meta' }), acts: h('div', { className: 'acts' }), bar: h('div', { className: 'bar', role: 'progressbar' }) };
-      r.li.append(r.name, r.acts, r.meta, r.bar);
+      r = { li: h('li', { className: 'row' }), name: h('div', { className: 'name' }), meta: h('div', { className: 'meta' }), acts: h('div', { className: 'acts' }), bar: h('div', { className: 'bar', role: 'progressbar' }), tile: h('div', { className: 'tile' }) };
+      r.li.append(r.tile, r.name, r.acts, r.meta, r.bar);
       rows.set(key, r);
     }
     if (r.d !== d || r.around !== around) { Object.assign(r, { d, around }); paint(r, d, own); }
@@ -171,7 +173,8 @@ function render() {
   if (focused && !focused.isConnected) ($('list').children[Math.min(place, $('list').children.length - 1)]?.querySelector('button') ?? $('add')).focus();
 
   const prov = S.providers.find(p => p.id === source);
-  set($('empty'), show.length ? '' : prov && !prov.online ? `${prov.name}: ${t(prov.error ?? 'sin conexión')}` : S.downloads.length || !own ? t('Nada que mostrar aquí.') : t('Pega un enlace con «Añadir enlaces» o instala la extensión para capturar las descargas del navegador.'));
+  $('empty').hidden = show.length > 0;
+  set($('emptyText'), show.length ? '' : prov && !prov.online ? `${prov.name}: ${t(prov.error ?? 'sin conexión')}` : S.downloads.length || !own ? t('Nada que mostrar aquí.') : t('Pega un enlace con «Añadir enlaces» o instala la extensión para capturar las descargas del navegador.'));
   let speed = 0;
   for (const list of [S.downloads, ...S.providers.map(p => p.items)]) for (const d of list) if (d.state === 'active') speed += d.speed;
   set($('total'), t('Velocidad total: {0}', size(speed) + '/s'));
@@ -198,6 +201,10 @@ function paint(r, d, own) {
   set(r.meta, describe(d, own));
   r.meta.classList.toggle('bad', d.state === 'error' || !!d.retryAt);
   r.li.classList.toggle('done', d.state === 'done');
+  r.li.classList.toggle('paused', d.state === 'paused');
+  r.li.classList.toggle('failed', d.state === 'error');
+  const kind = d.category ?? 'Otros';
+  if (r.tile.dataset.kind !== kind) { r.tile.dataset.kind = kind; r.tile.replaceChildren(icon(kind)); }
   const sig = d.state + d.errorCode + !!d.retryAt + lang();
   if (r.sig !== sig) {
     r.sig = sig;
@@ -365,39 +372,41 @@ async function remote() {
   ], 'Cerrar', () => {});
   $('dlg').querySelector('.end button').remove(); // con «Cerrar» basta
 }
-function settings() {
+const group = (title, ...kids) => h('section', { className: 'group' }, h('h3', { textContent: title }), ...kids);
+/** `at`: gestor sin conectar que se pulsó; los ajustes se abren en su grupo. */
+function settings(at) {
   const s = S.settings, pr = s.providers;
   const queues = editor(s.queues, queueCard), logins = editor(s.logins, loginCard);
-  const prov = (id, name, fields, hint) => [h('h3', { textContent: name }), check('Conectar', id + '_on', pr[id].enabled), field('Dirección', id + '_url', { value: pr[id].url }), ...fields, h('p', { className: 'hint', textContent: t(hint) })];
+  const prov = (id, name, fields, hint) => group(name, check('Conectar', id + '_on', pr[id].enabled), field('Dirección', id + '_url', { value: pr[id].url }), ...fields, h('p', { className: 'hint', textContent: t(hint) }));
   const pass = id => field('Contraseña o clave', id + '_pw', { type: 'password', autocomplete: 'off', placeholder: pr[id].hasPassword ? t('Guardada; escribe para cambiarla') : '' });
   dialog('Ajustes', [
-    field('Carpeta de descargas', 'dir', { value: s.dir }), check('Ordenar en subcarpetas por tipo de archivo', 'cats', s.useCategories),
-    h('div', { className: 'two' }, field('Conexiones por archivo', 'connections', { type: 'number', min: 1, max: 32, value: s.connections }), field('Descargas simultáneas', 'maxActive', { type: 'number', min: 1, max: 20, value: s.maxActive }),
-      field('Reintentos', 'retries', { type: 'number', min: 0, max: 100, value: s.retries }), field('Proxy', 'proxy', { value: s.proxy, placeholder: 'http://servidor:puerto' })),
-    select('Calidad de los vídeos si no la eliges', 'vq', [['0', 'La mejor'], ...[2160, 1440, 1080, 720, 480, 360].map(n => [String(n), t('Hasta {0}p', n)])], String(s.videoQuality)),
-    h('p', { className: 'hint' }, t('El vídeo se une con FFmpeg, un programa aparte con licencia LGPL.'), ' ', h('a', { href: 'https://ffmpeg.org', target: '_blank', rel: 'noopener', textContent: 'ffmpeg.org' })),
-    select('Idioma', 'language', [['', 'El del sistema'], ...LANGS], s.language),
-    S.windows ? check('Analizar cada archivo con Microsoft Defender al terminar', 'av', s.antivirus === 'defender') : null,
-    check('Avisar cuando haya una versión nueva', 'updates', s.checkUpdates),
-    h('p', {}, h('button', { type: 'button', textContent: t('Buscar ahora'), onclick: run(async () => { const { version } = await post('update/check'); toast(version ? t('Hay una versión nueva: Raudal {0}.', version) : t('Ya tienes la última versión.')); }) }), ` Raudal ${S.version}`),
-    h('h3', { textContent: t('Cuota de descarga') }),
-    h('div', { className: 'two' }, field('Máximo (MB)', 'quotaMb', { type: 'number', min: 0, value: s.quota.mb }, '0 = sin límite'), field('Cada (horas)', 'quotaHours', { type: 'number', min: 1, max: 720, value: s.quota.hours })),
-    h('h3', { textContent: t('Colas con horario') }), queues.box,
-    h('button', { type: 'button', textContent: t('Añadir cola'), onclick: () => queues.add({ name: '', enabled: true, start: '01:00', stop: '07:00', days: [0, 1, 2, 3, 4, 5, 6], maxActive: 0, syncHours: 0 }) }),
-    h('h3', { textContent: t('Sitios con contraseña') }), h('p', { className: 'hint', textContent: S.sealed ? S.windows ? t('Las contraseñas se guardan cifradas con tu cuenta de Windows y solo se envían al servidor indicado.') : t('Las contraseñas se guardan cifradas con el llavero de tu sesión y solo se envían al servidor indicado.') : t('Las contraseñas se guardan sin cifrar en este equipo y solo se envían al servidor indicado.') }), logins.box,
-    h('button', { type: 'button', textContent: t('Añadir sitio'), onclick: () => logins.add({ host: '', type: 'basic', user: '' }) }),
-    check('Apagar el equipo al terminar todas las descargas (solo la próxima vez)', 'off', s.shutdownWhenDone),
-    ...prov('jdownloader', 'JDownloader 2', [], 'En JDownloader: Ajustes, Ajustes avanzados, busca «RemoteAPI» y activa «Deprecated Api». Reinicia JDownloader.'),
-    ...prov('qbittorrent', 'qBittorrent', [field('Usuario', 'qbittorrent_user', { value: pr.qbittorrent.user, autocomplete: 'off' }), pass('qbittorrent')], 'En qBittorrent: Opciones, Interfaz web, activa el control remoto y define usuario y contraseña.'),
-    ...prov('aria2', 'aria2 / Motrix', [pass('aria2')], 'Motrix usa http://127.0.0.1:16800/jsonrpc. La clave está en sus ajustes avanzados.'),
-    h('h3', { textContent: t('Si algo falla') }), h('p', { className: 'hint', textContent: t('El informe explica qué pasó sin incluir enlaces completos, nombres de archivos ni contraseñas.') }),
+    group(t('General'), field('Carpeta de descargas', 'dir', { value: s.dir }), check('Ordenar en subcarpetas por tipo de archivo', 'cats', s.useCategories),
+      select('Idioma', 'language', [['', 'El del sistema'], ...LANGS], s.language),
+      check('Avisar cuando haya una versión nueva', 'updates', s.checkUpdates),
+      h('p', {}, h('button', { type: 'button', textContent: t('Buscar ahora'), onclick: run(async () => { const { version } = await post('update/check'); toast(version ? t('Hay una versión nueva: Raudal {0}.', version) : t('Ya tienes la última versión.')); }) }), ` Raudal ${S.version}`)),
+    group(t('Descargas'), field('Conexiones por archivo', 'connections', { type: 'number', min: 1, max: 32, value: s.connections }), field('Descargas simultáneas', 'maxActive', { type: 'number', min: 1, max: 20, value: s.maxActive }),
+      field('Reintentos', 'retries', { type: 'number', min: 0, max: 100, value: s.retries }), field('Proxy', 'proxy', { value: s.proxy, placeholder: 'http://servidor:puerto' }),
+      select('Calidad de los vídeos si no la eliges', 'vq', [['0', 'La mejor'], ...[2160, 1440, 1080, 720, 480, 360].map(n => [String(n), t('Hasta {0}p', n)])], String(s.videoQuality)),
+      h('p', { className: 'hint' }, t('El vídeo se une con FFmpeg, un programa aparte con licencia LGPL.'), ' ', h('a', { href: 'https://ffmpeg.org', target: '_blank', rel: 'noopener', textContent: 'ffmpeg.org' })),
+      S.windows ? check('Analizar cada archivo con Microsoft Defender al terminar', 'av', s.antivirus === 'defender') : null,
+      check('Apagar el equipo al terminar todas las descargas (solo la próxima vez)', 'off', s.shutdownWhenDone)),
+    group(t('Cuota de descarga'), field('Máximo (MB)', 'quotaMb', { type: 'number', min: 0, value: s.quota.mb }, '0 = sin límite'), field('Cada (horas)', 'quotaHours', { type: 'number', min: 1, max: 720, value: s.quota.hours })),
+    group(t('Colas con horario'), queues.box,
+      h('button', { type: 'button', textContent: t('Añadir cola'), onclick: () => queues.add({ name: '', enabled: true, start: '01:00', stop: '07:00', days: [0, 1, 2, 3, 4, 5, 6], maxActive: 0, syncHours: 0 }) })),
+    group(t('Sitios con contraseña'), h('p', { className: 'hint', textContent: S.sealed ? S.windows ? t('Las contraseñas se guardan cifradas con tu cuenta de Windows y solo se envían al servidor indicado.') : t('Las contraseñas se guardan cifradas con el llavero de tu sesión y solo se envían al servidor indicado.') : t('Las contraseñas se guardan sin cifrar en este equipo y solo se envían al servidor indicado.') }), logins.box,
+      h('button', { type: 'button', textContent: t('Añadir sitio'), onclick: () => logins.add({ host: '', type: 'basic', user: '' }) })),
+    prov('jdownloader', 'JDownloader 2', [], 'En JDownloader: Ajustes, Ajustes avanzados, busca «RemoteAPI» y activa «Deprecated Api». Reinicia JDownloader.'),
+    prov('qbittorrent', 'qBittorrent', [field('Usuario', 'qbittorrent_user', { value: pr.qbittorrent.user, autocomplete: 'off' }), pass('qbittorrent')], 'En qBittorrent: Opciones, Interfaz web, activa el control remoto y define usuario y contraseña.'),
+    prov('aria2', 'aria2 / Motrix', [pass('aria2')], 'Motrix usa http://127.0.0.1:16800/jsonrpc. La clave está en sus ajustes avanzados.'),
+    group(t('Si algo falla'), h('p', { className: 'hint', textContent: t('El informe explica qué pasó sin incluir enlaces completos, nombres de archivos ni contraseñas.') }),
     h('p', {}, h('button', { type: 'button', textContent: t('Copiar informe'), onclick: () => copyReport('report') })),
-    h('p', {}, h('button', { type: 'button', textContent: t('Cerrar la aplicación y detener las descargas'), onclick: act('quit') })),
+      h('p', {}, h('button', { type: 'button', className: 'danger', textContent: t('Cerrar la aplicación y detener las descargas'), onclick: act('quit') }))),
   ], 'Guardar', f => post('settings', {
     dir: f.dir.value, useCategories: f.cats.checked, connections: f.connections.value, maxActive: f.maxActive.value, retries: f.retries.value, videoQuality: f.vq.value, proxy: f.proxy.value, shutdownWhenDone: f.off.checked,
     checkUpdates: f.updates.checked, language: f.language.value, antivirus: f.av?.checked ? 'defender' : '', quota: { mb: f.quotaMb.value, hours: f.quotaHours.value }, queues: queues.read(), logins: logins.read(),
     providers: Object.fromEntries(Object.keys(pr).map(id => [id, { enabled: f[id + '_on'].checked, url: f[id + '_url'].value, user: f[id + '_user']?.value, password: f[id + '_pw']?.value }])),
   }));
+  if (at) { const on = $('dlg').querySelector(`[name=${at}_on]`); on.closest('.group').scrollIntoView(); on.focus({ preventScroll: true }); }
 }
 
 // Listas editables de los ajustes. Cada tarjeta devuelve { box, read }.
@@ -449,8 +458,9 @@ function grabDlg() {
   }, () => { if (running) post('grab/stop').catch(() => {}); });
 }
 
+for (const e of document.querySelectorAll('[data-i]')) e.prepend(icon(e.dataset.i));
 $('add').onclick = () => add();
-$('settings').onclick = settings; $('extension').onclick = extension; $('remote').onclick = run(remote);
+$('settings').onclick = () => settings(); $('extension').onclick = extension; $('remote').onclick = run(remote);
 $('grab').onclick = grabDlg;
 $('pauseAll').onclick = act('downloads/all/pause'); $('resumeAll').onclick = act('downloads/all/resume'); $('clear').onclick = act('downloads/all/clear');
 $('limit').onchange = run(() => post('settings', { limit: $('limit').value * 1024 }));

@@ -23,7 +23,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.Button;
-import android.widget.CheckBox;
+import android.widget.Switch;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -110,6 +110,17 @@ public final class Pantalla extends Activity {
 
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
 
+    private void mostrar(AlertDialog.Builder b) {
+        AlertDialog d = b.show();
+        d.getWindow().setBackgroundDrawable(new android.graphics.drawable.InsetDrawable(getDrawable(R.drawable.tarjeta), dp(24)));
+        for (int i : new int[] { AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE }) {
+            Button x = d.getButton(i);
+            x.setAllCaps(false);
+            x.setTextSize(16);
+            x.setTextColor(getColor(R.color.acento));
+        }
+    }
+
     private LinearLayout caja() {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
@@ -123,9 +134,11 @@ public final class Pantalla extends Activity {
         t.setHint(R.string.enlace);
         t.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         t.setMaxLines(5);
+        t.setBackgroundResource(R.drawable.campo);
+        t.setPadding(dp(14), dp(12), dp(14), dp(12));
         t.setText(url);
         l.addView(t);
-        new AlertDialog.Builder(this).setTitle(R.string.anadir).setView(l).setNegativeButton(R.string.cancelar, null)
+        mostrar(new AlertDialog.Builder(this).setTitle(R.string.anadir).setView(l).setNegativeButton(R.string.cancelar, null)
             .setPositiveButton(R.string.descargar, (d, w) -> {
                 String u = enlace(t.getText());
                 if (u == null) { avisar(R.string.enlace_malo); return; }
@@ -133,7 +146,7 @@ public final class Pantalla extends Activity {
                 refrescar();
                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                     requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 1);
-            }).show();
+            }));
     }
 
     private NumberPicker numero(LinearLayout l, int texto, int max, int valor) {
@@ -150,8 +163,8 @@ public final class Pantalla extends Activity {
         return n;
     }
 
-    private CheckBox casilla(LinearLayout l, int texto, boolean valor) {
-        CheckBox c = new CheckBox(this);
+    private Switch casilla(LinearLayout l, int texto, boolean valor) {
+        Switch c = new Switch(this);
         c.setText(texto);
         c.setTextSize(16);
         c.setMinHeight(dp(48));
@@ -164,7 +177,7 @@ public final class Pantalla extends Activity {
         LinearLayout l = caja();
         NumberPicker conexiones = numero(l, R.string.conexiones, 16, g.conexiones());
         NumberPicker simultaneas = numero(l, R.string.simultaneas, 5, g.simultaneas());
-        CheckBox wifi = casilla(l, R.string.solo_wifi, g.soloWifi()), novedades = casilla(l, R.string.avisar_novedad, g.avisaNovedades());
+        Switch wifi = casilla(l, R.string.solo_wifi, g.soloWifi()), novedades = casilla(l, R.string.avisar_novedad, g.avisaNovedades());
         if (!getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())) {
             TextView t = new TextView(this);
             t.setText(R.string.bateria);
@@ -184,14 +197,14 @@ public final class Pantalla extends Activity {
         l.addView(esta);
         android.widget.ScrollView s = new android.widget.ScrollView(this);
         s.addView(l);
-        new AlertDialog.Builder(this).setTitle(R.string.ajustes).setView(s).setNegativeButton(R.string.cancelar, null)
+        mostrar(new AlertDialog.Builder(this).setTitle(R.string.ajustes).setView(s).setNegativeButton(R.string.cancelar, null)
             .setPositiveButton(R.string.guardar, (d, w) -> {
                 conexiones.clearFocus();
                 simultaneas.clearFocus();
                 g.ajustar(conexiones.getValue(), simultaneas.getValue(), wifi.isChecked(), novedades.isChecked());
                 g.buscarNovedad();
                 refrescar();
-            }).show();
+            }));
     }
 
     /** La ficha de la app es la única pantalla que lleva al ahorro de batería en todas las marcas. */
@@ -220,8 +233,8 @@ public final class Pantalla extends Activity {
 
     private void quitar(Gestor.Descarga d) {
         if (d.fase == Gestor.Fase.LISTA || d.estado.recibido() == 0) { g.quitar(d); refrescar(); return; }
-        new AlertDialog.Builder(this).setMessage(R.string.quitar_pregunta).setNegativeButton(R.string.cancelar, null)
-            .setPositiveButton(R.string.quitar, (x, w) -> { g.quitar(d); refrescar(); }).show();
+        mostrar(new AlertDialog.Builder(this).setMessage(R.string.quitar_pregunta).setNegativeButton(R.string.cancelar, null)
+            .setPositiveButton(R.string.quitar, (x, w) -> { g.quitar(d); refrescar(); }));
     }
 
     static String tamano(Context c, long n) { return Formatter.formatShortFileSize(c, n); }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- La pastilla mide 36dp y el botón 48dp, para poder tocarlo bien. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:insetTop="6dp" android:insetBottom="6dp">
+    <ripple android:color="#40808080">
+        <item><shape><solid android:color="@color/tinte" /><corners android:radius="18dp" /></shape></item>
+    </ripple>
+</inset>

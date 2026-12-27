@@ -1,6 +1,6 @@
 // El español es el idioma base y su texto es la clave. Para añadir un idioma basta otro diccionario.
 const EN = {
-  'Mostrar más': 'Show more', 'Descargas': 'Downloads', '{0} descargas completadas': '{0} downloads completed', '{0} descargas con error': '{0} downloads failed', 'Completada: {0}': 'Completed: {0}', 'Error en {0}: {1}': 'Error in {0}: {1}', 'Cola': 'Queue', 'Días': 'Days', 'Sitio con contraseña': 'Site with password', 'Las contraseñas se guardan cifradas con el llavero de tu sesión y solo se envían al servidor indicado.': 'Passwords are stored encrypted with your session keyring and are only sent to the given server.',
+  'Mostrar más': 'Show more', 'General': 'General', 'Descargas': 'Downloads', '{0} descargas completadas': '{0} downloads completed', '{0} descargas con error': '{0} downloads failed', 'Completada: {0}': 'Completed: {0}', 'Error en {0}: {1}': 'Error in {0}: {1}', 'Cola': 'Queue', 'Días': 'Days', 'Sitio con contraseña': 'Site with password', 'Las contraseñas se guardan cifradas con el llavero de tu sesión y solo se envían al servidor indicado.': 'Passwords are stored encrypted with your session keyring and are only sent to the given server.',
   // Ventana
   'Raudal': 'Raudal', 'Filtros': 'Filters', 'Gestores': 'Managers', 'Ajustes': 'Settings', 'Añadir enlaces': 'Add links',
   'Extraer de una página': 'Grab from a page', 'Pausar todo': 'Pause all', 'Reanudar todo': 'Resume all', 'Quitar completadas': 'Clear completed', 'Buscar': 'Search', 'Buscar descargas': 'Search downloads',
@@ -80,6 +80,7 @@ const EN = {
   'El enlace nuevo corresponde a otro archivo (contenido distinto)': 'The new link is a different file (content differs)', 'Conexión detenida': 'Connection stalled', 'La descarga quedó incompleta': 'The download is incomplete',
   'El servidor devolvió un rango que no corresponde al archivo': 'The server returned a range that does not match the file', 'La conexión se cortó': 'The connection dropped', 'El archivo no coincide con la suma {0} indicada': 'The file does not match the given {0} checksum',
   'El antivirus detectó una amenaza. El archivo no se ha guardado; quítalo de la lista para borrarlo.': 'The antivirus found a threat. The file was not saved; remove it from the list to delete it.',
+  'Ese botón está en la ventana del PC.': 'That button is in the window on the PC.',
   '{0}: el enlace caducó o exige iniciar sesión. Usa «Renovar enlace».': '{0}: the link expired or requires signing in. Use “Renew link”.', 'El archivo ya no existe en el servidor (HTTP 404)': 'The file no longer exists on the server (HTTP 404)',
   'El servidor exige usuario y contraseña. Añádelos en «Sitios con contraseña».': 'The server requires a user and password. Add them under “Sites with a password”.', 'No se encontró el servidor; revisa la dirección o la conexión': 'Server not found; check the address or your connection',
   'El servidor rechazó la conexión': 'The server refused the connection', 'El disco está lleno': 'The disk is full', 'El archivo supera el tamaño máximo de esta unidad (4 GB en FAT32)': 'The file exceeds this drive’s maximum size (4 GB on FAT32)',

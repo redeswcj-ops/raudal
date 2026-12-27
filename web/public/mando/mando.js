@@ -107,7 +107,7 @@ function describir(d) {
     case 'verifying': return t('Comprobando la suma de verificación');
     case 'scanning': return t('Analizando con el antivirus');
     case 'done': return t('Completada') + ', ' + size(d.total ?? d.done);
-    case 'error': return t(d.error || 'Error');
+    case 'error': return t(d.error || 'Error') + (/«Renovar enlace»/.test(d.error) ? ' ' + t('Ese botón está en la ventana del PC.') : '');
     case 'paused': return t('En pausa') + ', ' + va;
     default: return d.at ? `${t(d.error)} ${t('Se reintentará solo a las {0}.', new Date(d.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}` : t(resto?.quotaUntil && d.src === 'own' ? 'En espera por la cuota de descarga' : 'En cola') + (d.done ? ', ' + va : '');
   }

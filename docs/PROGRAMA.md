@@ -11,7 +11,7 @@ El objetivo es una versión 1.0 que pueda sustituir a IDM en el uso diario. Las 
 | 4. Navegadores | 0.7 | Extensión instalable desde las tiendas | Publicada; faltan las tiendas |
 | 5. Vídeo | 0.8 | Elegir calidad y guardar vídeo sin instalar nada aparte | Hecha |
 | 6. Móvil y acabado | 0.9 | App y mando pulidos, accesibles y rápidos con listas grandes | Publicada; falta probar en un teléfono real |
-| 7. Versión definitiva | 1.0 | Uso diario sin fallos graves | Pendiente |
+| 7. Versión definitiva | 1.0 | Uso diario sin fallos graves | En curso; diseño nuevo en la 0.10 |
 
 ## Fase 3. Fiabilidad (0.6)
 
@@ -104,6 +104,15 @@ No entran las emisiones en directo, los vídeos con DRM ni los sitios que solo e
 5. Repetir la comparación con IDM y publicar la 1.0.
 
 **Sale cuando:** pasan dos semanas seguidas sin ningún fallo grave. Si aparece uno, se corrige y la cuenta vuelve a empezar.
+
+### Antes de empezar la cuenta: diseño nuevo (0.10)
+
+- Ventana, extensión, mando, web y app de Android comparten colores, botones, tarjetas e iconos, en claro y en oscuro.
+- Contraste mínimo de 4,5 en los textos y sin desbordes con el zoom al 200 %, medido en la ventana, el mando, la extensión y la web.
+- Con 5000 descargas, la ventana abre en 1,0 s (0,9 s en la 0.9).
+- El mando explica que «Renovar enlace» está en la ventana del PC.
+
+Las dos semanas de uso empiezan cuando la 0.10 esté publicada e instalada.
 
 ## Fuera de la 1.0
 

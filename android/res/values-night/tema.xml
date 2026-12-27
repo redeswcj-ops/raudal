@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="fondo">#0d1526</color>
-    <color name="texto">#e6eaf3</color>
-    <color name="suave">#a9b4ca</color>
-    <color name="linea">#2b3853</color>
-    <color name="acento">#ffc145</color>
-    <color name="sobre_acento">#14213d</color>
-    <color name="error">#ffb4ab</color>
+    <color name="fondo">#000000</color>
+    <color name="panel">#1c1c1e</color>
+    <color name="texto">#f5f5f7</color>
+    <color name="suave">#a6a6ac</color>
+    <color name="linea">#3f3f44</color>
+    <color name="tenue">#2c2c2f</color>
+    <color name="acento">#4da3ff</color>
+    <color name="tinte">#1b2f47</color>
+    <color name="lleno">#0a6edc</color>
+    <color name="error">#ff938c</color>
+    <bool name="claro">false</bool>
 </resources>

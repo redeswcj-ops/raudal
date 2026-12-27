@@ -1,20 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="marca">#14213d</color>
-    <color name="fondo">#f4f6fb</color>
-    <color name="texto">#14213d</color>
-    <color name="suave">#55617d</color>
-    <color name="linea">#d9dfea</color>
-    <color name="acento">#2a4fa8</color>
-    <color name="sobre_acento">#ffffff</color>
-    <color name="error">#b3261e</color>
+    <color name="fondo">#f5f5f7</color>
+    <color name="panel">#ffffff</color>
+    <color name="texto">#1d1d1f</color>
+    <color name="suave">#66666b</color>
+    <color name="linea">#e5e5ea</color>
+    <color name="tenue">#f0f0f2</color>
+    <color name="acento">#0066cc</color>
+    <color name="tinte">#e5f0fa</color>
+    <color name="lleno">#0071e3</color>
+    <color name="error">#c4161c</color>
+    <bool name="claro">true</bool>
     <style name="Tema" parent="@android:style/Theme.DeviceDefault.DayNight">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowBackground">@color/fondo</item>
-        <item name="android:statusBarColor">@color/marca</item>
-        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">@color/fondo</item>
+        <item name="android:windowLightStatusBar">@bool/claro</item>
         <item name="android:navigationBarColor">@color/fondo</item>
+        <item name="android:windowLightNavigationBar">@bool/claro</item>
         <item name="android:colorAccent">@color/acento</item>
     </style>
 </resources>

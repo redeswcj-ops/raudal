@@ -7,21 +7,24 @@
 </head>
 <body>
 <nav aria-label="Filtros">
-  <h1><img src="/icon.svg" alt="" width="26" height="26">Raudal</h1>
+  <h1><img src="/icon.svg" alt="" width="28" height="28">Raudal</h1>
   <div id="filters" role="group" aria-label="Descargas"></div>
   <h2 id="srcTitle">Gestores</h2><div id="sources" role="group" aria-labelledby="srcTitle"></div>
-  <button id="remote" class="link">Mando a distancia</button>
-  <button id="extension" class="link">Extensión del navegador</button>
-  <button id="settings" class="link">Ajustes</button>
+  <button id="remote" class="link" data-i="remote">Mando a distancia</button>
+  <button id="extension" class="link" data-i="extension">Extensión del navegador</button>
+  <button id="settings" class="link" data-i="settings">Ajustes</button>
 </nav>
 <main>
   <header>
-    <button id="add" class="primary">Añadir enlaces</button>
-    <button id="grab">Extraer de una página</button>
-    <button id="pauseAll">Pausar todo</button>
-    <button id="resumeAll">Reanudar todo</button>
-    <button id="clear">Quitar completadas</button>
-    <input id="search" type="search" placeholder="Buscar" aria-label="Buscar descargas">
+    <h2 id="view"></h2>
+    <span class="search" data-i="search"><input id="search" type="search" placeholder="Buscar" aria-label="Buscar descargas"></span>
+    <div class="tools">
+      <button id="add" class="primary" data-i="add">Añadir enlaces</button>
+      <button id="grab" data-i="grab">Extraer de una página</button>
+      <button id="pauseAll" data-i="pause">Pausar todo</button>
+      <button id="resumeAll" data-i="play">Reanudar todo</button>
+      <button id="clear" data-i="clear">Quitar completadas</button>
+    </div>
   </header>
   <p id="offline" class="banner" hidden>Se perdió la conexión con el servicio. Vuelve a abrir la aplicación.</p>
   <p id="inbox" class="banner" hidden></p>
@@ -32,7 +35,7 @@
   <p id="quota" class="banner" hidden></p>
   <ul id="list" role="list" aria-label="Descargas"></ul>
   <p id="more" hidden><span id="moreText"></span> <button id="moreBtn">Mostrar más</button></p>
-  <p id="empty"></p>
+  <p id="empty" data-i="all"><span id="emptyText"></span></p>
   <footer><span id="total"></span><label>Límite global (KB/s) <input id="limit" type="number" min="0" step="100" title="0 = sin límite"></label></footer>
 </main>
 <p id="say" class="unseen" role="status"></p>
