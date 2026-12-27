@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
@@ -41,6 +42,7 @@ public final class Pantalla extends Activity {
     private final Lista filas = new Lista();
     private Gestor g;
     private String visto, version;
+    private Gestor.Descarga recien; // la última añadida aquí: si resulta ser una página, se buscan sus archivos
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -56,6 +58,17 @@ public final class Pantalla extends Activity {
 
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); recibir(i); }
     @Override protected void onResume() { super.onResume(); g.retomar(); g.buscarNovedad(); h.post(refresco); }
+    /** Android solo deja leer lo copiado a la app que está delante, así que se mira al volver a ella. */
+    @Override public void onWindowFocusChanged(boolean delante) {
+        super.onWindowFocusChanged(delante);
+        if (!delante || !g.capturaCopiado()) return;
+        ClipDescription c = getSystemService(ClipboardManager.class).getPrimaryClipDescription();
+        if (c == null || !c.hasMimeType("text/*") || c.getExtras() != null && c.getExtras().getBoolean("android.content.extra.IS_SENSITIVE")) return;
+        if (!g.copiadoNuevo(c.getTimestamp())) return;
+        String u = copiado();
+        for (Gestor.Descarga d : g.lista()) if (d.estado.url.equals(u)) return;
+        if (!u.isEmpty()) pedir(u);
+    }
     @Override protected void onPause() { h.removeCallbacks(refresco); super.onPause(); }
 
     private final Runnable refresco = new Runnable() {
@@ -80,6 +93,11 @@ public final class Pantalla extends Activity {
 
     private void refrescar() {
         mostrarNovedad();
+        if (recien != null && recien.fase == Gestor.Fase.ERROR) {
+            Gestor.Descarga d = recien;
+            recien = null;
+            if (esPagina(d)) buscar(d);
+        }
         List<Gestor.Descarga> datos = g.lista();
         StringBuilder s = new StringBuilder();
         for (Gestor.Descarga d : datos) s.append(d.id).append(d.fase).append(d.estado.nombre).append(detalle(d)).append('\n');
@@ -88,6 +106,43 @@ public final class Pantalla extends Activity {
         filas.datos = datos;
         filas.notifyDataSetChanged();
         findViewById(R.id.vacio).setVisibility(filas.datos.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    private static boolean esPagina(Gestor.Descarga d) {
+        return d.fase == Gestor.Fase.ERROR && Motor.Fallo.Tipo.PAGINA.name().equals(d.error) && d.estado.recibido() == 0;
+    }
+
+    /** El enlace llevaba a una página: se ofrecen los archivos que contiene. */
+    private void buscar(Gestor.Descarga d) {
+        avisar(R.string.buscando);
+        new Thread(() -> {
+            List<Pagina.Archivo> hay = null;
+            try { hay = Pagina.archivos(d.estado.url); } catch (java.io.IOException x) { /* se avisa abajo */ }
+            List<Pagina.Archivo> r = hay;
+            h.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (r == null) avisar(R.string.error_red);
+                else if (r.isEmpty()) mostrar(new AlertDialog.Builder(this).setMessage(R.string.pagina_vacia).setNegativeButton(R.string.cerrar, null));
+                else elegir(d, r);
+            });
+        }, "pagina").start();
+    }
+
+    private void elegir(Gestor.Descarga d, List<Pagina.Archivo> hay) {
+        String[] nombres = new String[hay.size()];
+        boolean[] marcas = new boolean[hay.size()];
+        for (int i = 0; i < nombres.length; i++) {
+            nombres[i] = hay.get(i).nombre;
+            marcas[i] = !hay.get(i).imagen || hay.get(0).imagen; // las imágenes solo si no hay otra cosa
+        }
+        mostrar(new AlertDialog.Builder(this).setTitle(getString(R.string.pagina_archivos, nombres.length)).setNegativeButton(R.string.cancelar, null)
+            .setMultiChoiceItems(nombres, marcas, (x, i, si) -> marcas[i] = si)
+            .setPositiveButton(R.string.descargar, (x, w) -> {
+                boolean alguno = false;
+                for (int i = marcas.length - 1; i >= 0; i--) if (marcas[i]) { g.anadir(hay.get(i).url, d.estado.url); alguno = true; }
+                if (alguno) g.quitar(d);
+                refrescar();
+            }));
     }
 
     private void recibir(Intent i) {
@@ -115,6 +170,7 @@ public final class Pantalla extends Activity {
         d.getWindow().setBackgroundDrawable(new android.graphics.drawable.InsetDrawable(getDrawable(R.drawable.tarjeta), dp(24)));
         for (int i : new int[] { AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE }) {
             Button x = d.getButton(i);
+            if (x == null) continue;
             x.setAllCaps(false);
             x.setTextSize(16);
             x.setTextColor(getColor(R.color.acento));
@@ -142,7 +198,7 @@ public final class Pantalla extends Activity {
             .setPositiveButton(R.string.descargar, (d, w) -> {
                 String u = enlace(t.getText());
                 if (u == null) { avisar(R.string.enlace_malo); return; }
-                g.anadir(u);
+                recien = g.anadir(u, null);
                 refrescar();
                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                     requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 1);
@@ -177,7 +233,7 @@ public final class Pantalla extends Activity {
         LinearLayout l = caja();
         NumberPicker conexiones = numero(l, R.string.conexiones, 16, g.conexiones());
         NumberPicker simultaneas = numero(l, R.string.simultaneas, 5, g.simultaneas());
-        Switch wifi = casilla(l, R.string.solo_wifi, g.soloWifi()), novedades = casilla(l, R.string.avisar_novedad, g.avisaNovedades());
+        Switch wifi = casilla(l, R.string.solo_wifi, g.soloWifi()), copiado = casilla(l, R.string.capturar_copiado, g.capturaCopiado()), novedades = casilla(l, R.string.avisar_novedad, g.avisaNovedades());
         if (!getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())) {
             TextView t = new TextView(this);
             t.setText(R.string.bateria);
@@ -201,7 +257,7 @@ public final class Pantalla extends Activity {
             .setPositiveButton(R.string.guardar, (d, w) -> {
                 conexiones.clearFocus();
                 simultaneas.clearFocus();
-                g.ajustar(conexiones.getValue(), simultaneas.getValue(), wifi.isChecked(), novedades.isChecked());
+                g.ajustar(conexiones.getValue(), simultaneas.getValue(), wifi.isChecked(), novedades.isChecked(), copiado.isChecked());
                 g.buscarNovedad();
                 refrescar();
             }));
@@ -223,6 +279,7 @@ public final class Pantalla extends Activity {
     }
 
     private void accion(Gestor.Descarga d) {
+        if (esPagina(d)) { buscar(d); return; }
         switch (d.fase) {
             case LISTA: abrir(d); break;
             case COLA: case BAJANDO: g.pausar(d); break;
@@ -270,6 +327,7 @@ public final class Pantalla extends Activity {
                 if (d.codigo == 408 || d.codigo == 429 || d.codigo >= 500) return getString(R.string.error_pasajero, d.codigo);
                 return getString(R.string.error_servidor);
             case PAGINA: return getString(R.string.error_pagina);
+            case NEGADO: return getString(R.string.error_negado);
             case CAMBIADO: return getString(R.string.error_cambiado);
             case INSEGURO: return getString(R.string.error_inseguro);
             case DISCO: return getString(R.string.error_disco);
@@ -297,7 +355,7 @@ public final class Pantalla extends Activity {
             barra.setVisibility(d.fase == Gestor.Fase.LISTA ? View.GONE : View.VISIBLE);
             barra.poner(d.estado.copia(), d.estado.total);
             Button a = v.findViewById(R.id.accion);
-            a.setText(d.fase == Gestor.Fase.LISTA ? R.string.abrir : d.fase == Gestor.Fase.COLA || d.fase == Gestor.Fase.BAJANDO ? R.string.pausar : R.string.reanudar);
+            a.setText(d.fase == Gestor.Fase.LISTA ? R.string.abrir : d.fase == Gestor.Fase.COLA || d.fase == Gestor.Fase.BAJANDO ? R.string.pausar : esPagina(d) ? R.string.buscar_archivos : R.string.reanudar);
             a.setContentDescription(getString(R.string.boton_de, a.getText(), nombre)); // el lector de pantalla dice de qué descarga es
             a.setOnClickListener(x -> accion(d));
             View q = v.findViewById(R.id.quitar);

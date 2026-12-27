@@ -56,6 +56,7 @@ export function report({ mgr, version, providers, item }) {
     'En marcha desde': when(Date.now() - process.uptime() * 1000), Ajustes: `conexiones ${s.connections}, a la vez ${s.maxActive}, reintentos ${s.retries}, límite ${s.limit || 'no'}, proxy ${yes(s.proxy)}, antivirus ${yes(s.antivirus)}, cuota ${s.quota.mb || 'no'}`,
     Carpeta: place(s.dir), Descargas: Object.entries(count).map(([k, n]) => `${n} ${k}`).join(', ') || 'ninguna', Aviso: mgr.warning ?? '-',
     Gestores: Object.values(providers?.state ?? {}).filter(p => p.enabled).map(p => `${p.id} ${p.online ? 'conectado' : 'sin conexión'}`).join(', ') || 'ninguno',
+    Módulos: `reglas ${mgr.modules.set.version}` + Object.entries(mgr.modules.fails).map(([id, f]) => `, ${id} ${f.n} ${f.n > 1 ? 'fallos' : 'fallo'} (último ${when(f.at)})`).join(''),
   })];
   show.forEach((x, i) => parts.push(`Descarga ${i + 1}\n${one(x, s)}`));
   if (!item && crashes) parts.push('Fallos internos\n' + clean(crashes, [os.homedir(), os.userInfo().username]));

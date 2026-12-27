@@ -9,6 +9,7 @@ import { isVideo } from './manifest.js';
 import { Ffmpeg } from './ffmpeg.js';
 import { isTransient, probe, via } from './net.js';
 import { isHttp, isLink, parseChecksum, readJson, safeName, writeJson } from './util.js';
+import { Modules } from './modules.js';
 import { redact, Vault } from './vault.js';
 
 /** En Linux el nombre depende del idioma del escritorio (Descargas, Téléchargements…). */
@@ -35,6 +36,7 @@ export const DEFAULTS = {
   logins: [], // { host, type: 'basic' | 'ntlm' | 'windows', user, password }
   antivirus: '',
   checkUpdates: true,
+  clipboard: false, // capturar los enlaces que se copian: solo si se pide
   trusted: [], // orígenes de la extensión que el usuario ha permitido
   guided: false, // ya se enseñó cómo instalar la extensión
   language: '',
@@ -58,7 +60,7 @@ export class Manager {
   awaiting = null; // id de la descarga que espera un enlace renovado desde el navegador
   #worked = false;
   #held = 0; #late = false; #next = 0;
-  constructor(dataDir, vault = new Vault(dataDir)) {
+  constructor(dataDir, vault = new Vault(dataDir), modules = {}) {
     this.dataDir = dataDir;
     this.vault = vault;
     fs.mkdirSync(dataDir, { recursive: true });
@@ -72,7 +74,8 @@ export class Manager {
     for (const k in this.settings.providers) Object.assign(this.settings.providers[k], saved.providers?.[k]);
     this.limiter = new Limiter(this.settings.limit);
     this.ffmpeg = new Ffmpeg({ dir: dataDir, settings: this.settings });
-    this.ctx = { tool: this.ffmpeg, settings: this.settings, limiter: this.limiter, count: n => this.#count(n), taken: p => [...this.items.values()].some(x => x.d.path === p && x.d.state !== 'done') };
+    this.modules = new Modules({ dir: dataDir, settings: this.settings, ...modules });
+    this.ctx = { modules: this.modules, tool: this.ffmpeg, settings: this.settings, limiter: this.limiter, count: n => this.#count(n), taken: p => [...this.items.values()].some(x => x.d.path === p && x.d.state !== 'done') };
     const list = readJson(path.join(dataDir, 'downloads.json'), [], vault);
     for (const d of list) {
       if (LIVE.includes(d.state)) d.state = 'queued';
@@ -109,6 +112,7 @@ export class Manager {
       kind: isVideo(o.url, o.type) ? 'video' : 'http', total: null,
     };
     if (o.video && typeof o.video === 'object') d.video = { quality: line(o.video.quality), audio: line(o.video.audio), subs: [o.video.subs ?? []].flat().slice(0, 100).map(line) };
+    if (o.plain) d.plain = true; // el navegador ya dio la dirección del archivo, con su sesión: los módulos no intervienen
     this.items.set(d.id, new Download(d, this.ctx));
     this.save(); this.tick();
     return d;
@@ -164,7 +168,7 @@ export class Manager {
     if (o.url) {
       if (!isLink(o.url)) throw new Error('Solo se admiten enlaces HTTP, HTTPS y FTP');
       await x.stop();
-      Object.assign(d, { url: o.url, verify: true, validator: null, state: 'queued', error: null, now: true, tries: 0 });
+      Object.assign(d, { url: o.url, verify: true, validator: null, state: 'queued', error: null, now: true, tries: 0, plain: !!o.plain });
       delete d.retryAt;
       if (o.cookies != null) d.cookies = line(o.cookies);
       if (o.userAgent) d.userAgent = line(o.userAgent);
@@ -199,7 +203,7 @@ export class Manager {
     if (o.maxActive != null) s.maxActive = clamp(o.maxActive, 1, 20);
     if (o.retries != null) s.retries = clamp(o.retries, 0, 100);
     if (o.limit != null) { s.limit = clamp(o.limit, 0, 1e12); this.limiter.set(s.limit); }
-    for (const k of ['useCategories', 'shutdownWhenDone', 'checkUpdates', 'guided']) if (o[k] != null) s[k] = !!o[k];
+    for (const k of ['useCategories', 'shutdownWhenDone', 'checkUpdates', 'guided', 'clipboard']) if (o[k] != null) s[k] = !!o[k];
     if (o.videoQuality != null) s.videoQuality = clamp(o.videoQuality, 0, 10000);
     if (o.ffmpeg != null) s.ffmpeg = String(o.ffmpeg);
     if (o.antivirus != null) s.antivirus = o.antivirus === 'defender' ? 'defender' : '';
@@ -312,7 +316,7 @@ export class Manager {
       if (d.queue !== q.id || d.state !== 'done' || d.kind !== 'http' || x.checking || now - (d.checkedAt ?? d.finishedAt) < q.syncHours * 3600e3) continue;
       x.checking = true;
       d.checkedAt = now;
-      probe(d.url, { headers: x.headers(), ...via(this.settings) }).then(r => {
+      x.locate().then(t => probe(t.url, { headers: t.headers, ...via(this.settings) })).then(r => {
         r.res.destroy();
         if (this.closed || !this.items.has(d.id) || d.state !== 'done') return;
         // Una página web en lugar del archivo suele ser un aviso o un inicio de sesión, no una versión nueva.

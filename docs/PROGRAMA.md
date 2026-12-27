@@ -97,10 +97,10 @@ No entran las emisiones en directo, los vídeos con DRM ni los sitios que solo e
 
 ## Fase 7. Versión definitiva (1.0)
 
-1. No añadir funciones: solo corregir.
-2. Usarla a diario durante dos semanas en lugar de IDM.
-3. Detección de amenazas de Defender: comprobada con el archivo EICAR y corregida. Falta Kerberos, si hay un dominio disponible.
-4. Decidir sobre la firma digital del instalador. SignPath Foundation es gratis para código abierto, aunque pide cierta reputación; Microsoft y Certum son de pago. Sin firma, Windows puede mostrar un aviso al abrirlo.
+1. No añadir funciones: solo corregir. Única excepción, pedida el 27 de diciembre de 2026: buscar archivos al pegar una página web, capturar los enlaces copiados, los módulos de MediaFire, Google Drive, Dropbox, SharePoint y transfer.it, y pasar a JDownloader las páginas donde Raudal no encuentra nada.
+2. Usarla a diario durante dos semanas en lugar de IDM: del 27 de diciembre de 2026 al 10 de enero de 2027, con la 0.12.
+3. Detección de amenazas de Defender: comprobada con el archivo EICAR y corregida. Kerberos queda sin probar: no hay un dominio disponible.
+4. Firma digital del instalador: decidido, la 1.0 sale sin firma por ahora. Windows puede mostrar un aviso al abrirlo.
 5. Repetir la comparación con IDM y publicar la 1.0.
 
 **Sale cuando:** pasan dos semanas seguidas sin ningún fallo grave. Si aparece uno, se corrige y la cuenta vuelve a empezar.
@@ -112,7 +112,7 @@ No entran las emisiones en directo, los vídeos con DRM ni los sitios que solo e
 - Con 5000 descargas, la ventana abre en 1,0 s (0,9 s en la 0.9).
 - El mando explica que «Renovar enlace» está en la ventana del PC.
 
-La 0.10 podía dar por limpio un archivo con una amenaza (corregido en la 0.11), así que las dos semanas de uso empiezan cuando la 0.11 esté publicada e instalada.
+La 0.10 podía dar por limpio un archivo con una amenaza (corregido en la 0.11), así que las dos semanas de uso empiezan cuando la 0.12 esté publicada e instalada.
 
 ## Fuera de la 1.0
 

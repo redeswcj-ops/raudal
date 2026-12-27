@@ -77,6 +77,7 @@ function actions(d, own) {
   if (d.state === 'paused') out.push(p('Reanudar', 'resume'));
   if (d.state === 'error') if (d.errorCode !== 'virus') out.push(['checksum', 'changed'].includes(d.errorCode) ? p('Reiniciar', 'restart') : p('Reintentar', 'resume'));
   if (['paused', 'error'].includes(d.state) && ['http', 'video'].includes(d.kind) && d.errorCode !== 'virus') out.push(b('Renovar enlace', () => renew(d)));
+  if (d.state === 'error' && d.errorCode === 'page' && !d.done) out.push(b('Buscar archivos', run(async () => { toast('Buscando archivos en la página'); fromPage(await searchPage(d.url), d.url, {}, () => post(`downloads/${d.id}/remove`)); })));
   if (d.state === 'error' || d.retryAt) out.push(b('Copiar informe', () => copyReport(`downloads/${d.id}/report`)));
   out.push(b('Quitar', () => removeDlg(d)));
   return out;
@@ -178,9 +179,10 @@ function render() {
   let speed = 0;
   for (const list of [S.downloads, ...S.providers.map(p => p.items)]) for (const d of list) if (d.state === 'active') speed += d.speed;
   set($('total'), t('Velocidad total: {0}', size(speed) + '/s'));
-  document.title = speed > 0 ? `${size(speed)}/s, Raudal` : 'Raudal';
+  document.title = (S.inbox ? `(${S.inbox}) ` : '') + (speed > 0 ? `${size(speed)}/s, Raudal` : 'Raudal');
   if (document.activeElement !== $('limit')) $('limit').value = (S.settings.limit ?? 0) / 1024;
-  banner('inbox', S.inbox && String(S.inbox), () => [h('span', { textContent: t('El navegador envió {0} enlaces.', S.inbox) }), h('button', { textContent: t('Elegir cuáles bajar'), onclick: run(async () => pick((await post('inbox')).links)) })]);
+  banner('inbox', S.inbox && String(S.inbox), () => [h('span', { textContent: t('Enlaces capturados: {0}', S.inbox) }),
+    h('span', { className: 'acts' }, h('button', { textContent: t(S.inbox > 1 ? 'Elegir cuáles bajar' : 'Ver el enlace'), onclick: run(async () => { const { links } = await post('inbox'); links.length === 1 ? add(links[0].url) : pick(links); }) }), h('button', { textContent: t('Descartar'), onclick: act('inbox') }))]);
   banner('pair', S.pairing, () => {
     const answer = allow => act('pair', { allow, origin: S.pairing });
     return [h('span', { textContent: t('Una extensión del navegador quiere enviar descargas a esta aplicación. Permítelo solo si acabas de instalarla.') }),
@@ -192,7 +194,7 @@ function render() {
   updateBanner(S.update);
   if ($('linked')) set($('linked'), linkedText());
   if ($('remoteState')) set($('remoteState'), remoteState());
-  if (S.grabbing && $('dlg').open && $('crawl')) set($('crawl'), t('{0} páginas revisadas, {1} enlaces', S.grabbing.pages, S.grabbing.links ?? 0));
+  if (S.grabbing && $('dlg').open && $('crawl')) set($('crawl'), S.grabbing.jd ? t('Buscando con JDownloader. Puede tardar un minuto.') : t('{0} páginas revisadas, {1} enlaces', S.grabbing.pages, S.grabbing.links ?? 0));
 }
 function paint(r, d, own) {
   const name = d.name || d.url || '';
@@ -278,7 +280,7 @@ function videoChoice({ video: v, tool }) {
 
 function add(text = '') {
   const info = h('p', { className: 'hint' }), choice = h('div');
-  let video;
+  let video, page = '', asking, searching = false;
   const targets = [['own', 'Esta aplicación'], ...S.providers.filter(p => p.online).map(p => [p.id, p.name])];
   const file = h('input', { type: 'file', accept: '.txt,.ef2' });
   dialog('Añadir enlaces', [
@@ -290,14 +292,28 @@ function add(text = '') {
       field('Conexiones', 'connections', { type: 'number', min: 1, max: 32, value: S.settings.connections }), field('Límite (KB/s)', 'limit', { type: 'number', min: 0, value: 0 }, '0 = sin límite')),
     field('Suma de verificación (opcional)', 'checksum', { placeholder: t('MD5, SHA-1, SHA-256 o SHA-512') }),
   ], 'Descargar', async f => {
+    await Promise.race([asking, new Promise(r => setTimeout(r, 4000))]); // quizá se esté averiguando aún si es una página
+    if (page && page === f.text.value.trim() && f.target.value === 'own' && !f.raw?.checked && !HTML.test(f.name.value)) {
+      searching = true;
+      const form = $('dlg').firstChild;
+      try {
+        info.id = 'crawl';
+        const found = await searchPage(page);
+        if ($('dlg').open && $('dlg').firstChild === form) { searching = false; fromPage(found, page, { queue: f.queue.value, dir: f.dir.value, connections: +f.connections.value, limit: f.limit.value * 1024 }); }
+        return false;
+      } finally { searching = false; info.id = ''; }
+    }
     await post('downloads', { text: f.text.value, target: f.target.value, queue: f.queue.value, name: f.name.value, dir: f.dir.value, connections: +f.connections.value, limit: f.limit.value * 1024, checksum: f.checksum.value,
       video: video && { quality: f.vq?.value ?? video.quality, audio: f.va?.value ?? video.audio, subs: f.vs?.value === '*' ? video.subs.map(x => x.id) : f.vs?.value ? [f.vs.value] : [] } });
-  });
-  const ta = $('dlg').querySelector('textarea');
+  }, () => { if (searching) post('grab/stop').catch(() => {}); });
+  const ta = $('dlg').querySelector('textarea'), ok = $('dlg').querySelector('.primary');
   file.onchange = async () => { ta.value = await file.files[0].text(); };
-  ta.onchange = async () => {
+  let asked;
+  ta.onchange = () => { const u = ta.value.trim(); if (u !== asked) { asked = u; asking = ask(); } };
+  ta.onpaste = () => setTimeout(() => ta.onchange()); // sin esperar a salir del campo
+  const ask = async () => {
     const u = ta.value.trim();
-    info.textContent = ''; choice.replaceChildren(); video = null;
+    info.textContent = ''; choice.replaceChildren(); video = null; page = ''; ok.textContent = t('Descargar');
     const sel = $('dlg').querySelector('[name=target]'), torrent = targets.find(([id]) => ['qbittorrent', 'aria2'].includes(id));
     if (/^magnet:/i.test(u) && torrent && sel.value === 'own') sel.value = torrent[0];
     if (!/^(https?|ftp(s|es)?):\/\/\S+$/i.test(u) || /\[\d+-\d+\]/.test(u)) return;
@@ -306,6 +322,12 @@ function add(text = '') {
       const i = await post('probe', { url: u });
       if (ta.value.trim() !== u) return;
       if (i.video) { video = i.video; choice.replaceChildren(videoChoice(i)); info.textContent = i.name + (video.duration ? ', ' + time(video.duration) : ''); return; }
+      if (/^(text\/html|application\/xhtml)/i.test(i.type ?? '')) {
+        page = u; ok.textContent = t('Buscar archivos');
+        info.textContent = t('Es una página web. Raudal buscará los archivos que contiene para que elijas cuáles bajar.');
+        if (HTML.test(i.name)) choice.replaceChildren(check('Guardar solo la página web', 'raw', false));
+        return;
+      }
       info.textContent = `${i.name}, ${i.total == null ? t('tamaño desconocido') : size(i.total)}, ${t(i.resumable ? 'se puede reanudar' : 'el servidor no permite reanudar')}`;
     } catch (e) { info.textContent = t(e.message); }
   };
@@ -313,19 +335,37 @@ function add(text = '') {
   if (text) ta.onchange();
 }
 
-function pick(links) {
+const HTML = /\.(x|s)?html?$/i;
+const searchPage = url => post('grab', { url, depth: 0 });
+const TRY_JD = 'Si conectas JDownloader en Ajustes, Raudal también buscará con él.';
+/** Ofrece lo encontrado en una página. Muchos servidores exigen saber de qué página viene el enlace. */
+function fromPage(found, url, opts, after) {
+  if (!found.links.length) throw new Error(found.by === 'off' ? t('No hay ningún archivo a la vista en esta página.') + ' ' + t(TRY_JD) : 'No hay ningún archivo a la vista en esta página. Quizá pida iniciar sesión o cree los enlaces con JavaScript: ábrela en el navegador, donde la extensión puede capturar la descarga.');
+  pick(found.links, { ...opts, referrer: url }, after, found.by);
+}
+
+/** `opts`: lo que comparten las descargas elegidas; `after`: qué hacer una vez añadidas. */
+function pick(links, opts = {}, after, by) {
   if (!links.length) return toast('No se encontraron enlaces');
-  const cats = [...new Set(links.map(l => l.category))].sort((a, b) => (a === 'Otros') - (b === 'Otros'));
-  const boxes = links.map(l => ({ l, box: h('input', { type: 'checkbox', checked: l.category !== 'Otros' }) }));
+  // Si hay algo más que imágenes, las imágenes suelen ser el adorno de la página.
+  const files = links.some(l => !['Otros', 'Imágenes'].includes(l.category)), last = c => c === 'Otros' ? 2 : files && c === 'Imágenes' ? 1 : 0, first = (a, b) => last(a) - last(b);
+  links = links.toSorted((a, b) => first(a.category, b.category));
+  const cats = [...new Set(links.map(l => l.category))];
+  const boxes = links.map(l => ({ l, box: h('input', { type: 'checkbox', checked: !last(l.category) }) }));
   const labels = boxes.map(({ l, box }) => h('label', { title: l.url }, box, l.name === 'descarga' ? l.url : l.name));
+  let taken = false;
   dialog(t('{0} enlaces encontrados', links.length), [
-    h('div', {}, ...cats.map(c => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: c !== 'Otros', onchange: e => boxes.forEach(b => { if (b.l.category === c) b.box.checked = e.target.checked; }) }), `${t(c)} (${links.filter(l => l.category === c).length})`))),
+    by === 'jdownloader' ? h('p', { className: 'hint', textContent: t('Los ha encontrado JDownloader y los bajará él, en su propia carpeta. Verás el progreso aquí.') }) : null,
+    cats[0] === 'Otros' ? h('p', { className: 'hint', textContent: t('Ninguno parece un archivo. Si esperabas uno, abre la página en el navegador, donde la extensión puede capturar la descarga.') + (by === 'off' ? ' ' + t(TRY_JD) : '') }) : null,
+    h('div', {}, ...cats.map(c => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: !last(c), onchange: e => boxes.forEach(b => { if (b.l.category === c) b.box.checked = e.target.checked; }) }), `${t(c)} (${links.filter(l => l.category === c).length})`))),
     h('div', { className: 'links', role: 'group', 'aria-label': t('Enlaces') }, ...labels),
   ], 'Descargar elegidos', async () => {
-    const urls = boxes.filter(b => b.box.checked).map(b => b.l.url);
-    if (!urls.length) throw new Error('Marca al menos un enlace');
-    await post('downloads', { urls });
-  });
+    const chosen = boxes.filter(b => b.box.checked).map(b => b.l);
+    if (!chosen.length) throw new Error('Marca al menos un enlace');
+    if (by === 'jdownloader') { await post('grab/take', { ids: chosen.map(l => l.jd) }); taken = true; }
+    else await post('downloads', { ...opts, urls: chosen.map(l => l.url) });
+    await after?.();
+  }, () => { if (by === 'jdownloader' && !taken) post('grab/take', { ids: [] }).catch(() => {}); });
 }
 function renew(d) {
   dialog('Renovar enlace', [
@@ -384,6 +424,8 @@ function settings(at) {
   dialog('Ajustes', [
     group(t('General'), field('Carpeta de descargas', 'dir', { value: s.dir }), check('Ordenar en subcarpetas por tipo de archivo', 'cats', s.useCategories),
       select('Idioma', 'language', [['', 'El del sistema'], ...LANGS], s.language),
+      check('Capturar los enlaces que copies en cualquier programa', 'clip', s.clipboard),
+      h('p', { className: 'hint', textContent: t('Los ofrece en esta ventana para que elijas cuáles bajar. Lo demás que copies se ignora, y nada sale de tu equipo.') }),
       check('Avisar cuando haya una versión nueva', 'updates', s.checkUpdates),
       h('p', {}, h('button', { type: 'button', textContent: t('Buscar ahora'), onclick: run(async () => { const { version } = await post('update/check'); toast(version ? t('Hay una versión nueva: Raudal {0}.', version) : t('Ya tienes la última versión.')); }) }), ` Raudal ${S.version}`)),
     group(t('Descargas'), field('Conexiones por archivo', 'connections', { type: 'number', min: 1, max: 32, value: s.connections }), field('Descargas simultáneas', 'maxActive', { type: 'number', min: 1, max: 20, value: s.maxActive }),
@@ -405,7 +447,7 @@ function settings(at) {
       h('p', {}, h('button', { type: 'button', className: 'danger', textContent: t('Cerrar la aplicación y detener las descargas'), onclick: act('quit') }))),
   ], 'Guardar', f => post('settings', {
     dir: f.dir.value, useCategories: f.cats.checked, connections: f.connections.value, maxActive: f.maxActive.value, retries: f.retries.value, videoQuality: f.vq.value, proxy: f.proxy.value, shutdownWhenDone: f.off.checked,
-    checkUpdates: f.updates.checked, language: f.language.value, antivirus: f.av?.checked ? 'defender' : '', quota: { mb: f.quotaMb.value, hours: f.quotaHours.value }, queues: queues.read(), logins: logins.read(),
+    checkUpdates: f.updates.checked, clipboard: f.clip.checked, language: f.language.value, antivirus: f.av?.checked ? 'defender' : '', quota: { mb: f.quotaMb.value, hours: f.quotaHours.value }, queues: queues.read(), logins: logins.read(),
     providers: Object.fromEntries(Object.keys(pr).map(id => [id, { enabled: f[id + '_on'].checked, url: f[id + '_url'].value, user: f[id + '_user']?.value, password: f[id + '_pw']?.value }])),
   }));
   if (at) { const on = $('dlg').querySelector(`[name=${at}_on]`); on.closest('.group').scrollIntoView(); on.focus({ preventScroll: true }); }
@@ -453,9 +495,9 @@ function grabDlg() {
   ], 'Buscar enlaces', async f => {
     running = true;
     try {
-      const { links } = await post('grab', { url: f.url.value, depth: f.depth.value, maxPages: f.maxPages.value, below: f.below.checked });
+      const { links, by } = await post('grab', { url: f.url.value, depth: f.depth.value, maxPages: f.maxPages.value, below: f.below.checked });
       if (!$('dlg').open) return;
-      running = false; pick(links); return false;
+      running = false; pick(links, {}, null, by); return false;
     } finally { running = false; }
   }, () => { if (running) post('grab/stop').catch(() => {}); });
 }

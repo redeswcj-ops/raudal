@@ -81,6 +81,10 @@ final class Gestor {
         NotificationManager n = c.getSystemService(NotificationManager.class);
         n.createNotificationChannel(new NotificationChannel("curso", c.getString(R.string.canal_curso), NotificationManager.IMPORTANCE_LOW));
         n.createNotificationChannel(new NotificationChannel("fin", c.getString(R.string.canal_fin), NotificationManager.IMPORTANCE_DEFAULT));
+        try (java.io.InputStream e = c.getResources().openRawResource(R.raw.modulos)) {
+            Modulos.uso = new Modulos(Pagina.leer(e), new File(c.getFilesDir(), "modulos.json"), Modulos.DIRECCION, Modulos.CLAVE);
+            Modulos.uso.seActualiza = avisaNovedades();
+        } catch (IOException x) { Log.w("Raudal", "Sin módulos", x); }
         cargar();
         redes.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() {
             @Override public void onCapabilitiesChanged(Network r, NetworkCapabilities k) { orden.execute(Gestor.this::planificar); }
@@ -104,13 +108,23 @@ final class Gestor {
             try {
                 String v = Novedad.ultima(Novedad.SITIO);
                 if (v != null) ajustes.edit().putString("ultima", v).putLong("buscada", ahora).apply();
+                if (Modulos.uso != null) Modulos.uso.actualizar();
             } catch (java.io.IOException x) { // se intenta más tarde
             } finally { buscando = false; }
         }, "novedad").start();
     }
 
-    void ajustar(int conexiones, int simultaneas, boolean soloWifi, boolean novedades) {
-        ajustes.edit().putInt("conexiones", conexiones).putInt("simultaneas", simultaneas).putBoolean("soloWifi", soloWifi).putBoolean("novedades", novedades).apply();
+    boolean capturaCopiado() { return ajustes.getBoolean("copiado", false); }
+    /** true la primera vez que se ve algo copiado; así cada enlace se ofrece una sola vez. */
+    boolean copiadoNuevo(long cuando) {
+        if (ajustes.getLong("copiadoVisto", 0) == cuando) return false;
+        ajustes.edit().putLong("copiadoVisto", cuando).apply();
+        return true;
+    }
+
+    void ajustar(int conexiones, int simultaneas, boolean soloWifi, boolean novedades, boolean copiado) {
+        ajustes.edit().putInt("conexiones", conexiones).putInt("simultaneas", simultaneas).putBoolean("soloWifi", soloWifi).putBoolean("novedades", novedades).putBoolean("copiado", copiado).apply();
+        if (Modulos.uso != null) Modulos.uso.seActualiza = novedades;
         orden.execute(this::planificar);
     }
 
@@ -130,12 +144,14 @@ final class Gestor {
     }
 
     // Órdenes de la pantalla. Se llaman con la app a la vista, así que el servicio puede arrancar.
-    void anadir(String url) {
+    Descarga anadir(String url, String origen) {
         Descarga d = new Descarga();
         d.estado = new Motor.Estado(url);
+        d.estado.origen = origen;
         synchronized (lista) { d.id = ++ultimo; lista.add(0, d); }
         arrancar();
         orden.execute(() -> { guardar(); planificar(); });
+        return d;
     }
 
     void reanudar(Descarga d) {
@@ -355,7 +371,7 @@ final class Gestor {
                 Motor.Estado e = d.estado;
                 JSONArray partes = new JSONArray(); // se anota la posición antes de asegurar los datos, nunca al revés
                 for (long[] p : e.copia()) partes.put(new JSONArray().put(p[0]).put(p[1]).put(p[2]));
-                a.put(new JSONObject().put("id", d.id).put("url", e.url).put("nombre", e.nombre).put("validador", e.validador).put("total", e.total)
+                a.put(new JSONObject().put("id", d.id).put("url", e.url).put("origen", e.origen).put("nombre", e.nombre).put("validador", e.validador).put("total", e.total)
                     .put("rangos", e.rangos).put("partes", partes).put("uri", d.uri).put("fase", d.fase.name()).put("error", d.error).put("codigo", d.codigo));
                 if (d.motor != null) d.motor.asegurar();
             }
@@ -378,6 +394,7 @@ final class Gestor {
                 d.id = o.getInt("id");
                 ultimo = Math.max(ultimo, d.id);
                 Motor.Estado e = d.estado = new Motor.Estado(o.getString("url"));
+                e.origen = o.has("origen") ? o.getString("origen") : null;
                 e.nombre = o.has("nombre") ? o.getString("nombre") : null;
                 e.validador = o.getString("validador");
                 e.total = o.getLong("total");

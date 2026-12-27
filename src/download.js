@@ -7,10 +7,11 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { open, probe, describe, contentRange, via, isNetwork, isTransient, HttpError, LostError } from './net.js';
 import { isFtp } from './curl.js';
 import { scan } from './antivirus.js';
-import { nameFromHeaders, nameFromUrl, uniquePath, categoryOf, isBusy } from './util.js';
+import { nameFromHeaders, nameFromUrl, uniquePath, categoryOf, isBusy, safeName } from './util.js';
 import { Limiter } from './limiter.js';
 import { isVideo } from './manifest.js';
 import { runVideo } from './video.js';
+import { refused } from './modules.js';
 
 const MIN_SPLIT = 64 * 1024;
 const MIN_GAIN_MS = 1500; // no abrir otra conexión para ahorrar menos que esto
@@ -93,6 +94,13 @@ export class Download {
     }
   }
 
+  #page(res, name) {
+    const e = pageError(res, this.d, name);
+    if (!e || !this.module) return e;
+    this.ctx.modules.failed(this.module);
+    return new DownloadError('page', refused(this.module));
+  }
+
   marks() { return (this.d.segments ?? []).map(s => ({ start: s.start, pos: s.pos, end: s.end })); }
   /** Vuelca los datos y solo entonces da por buenas las posiciones anteriores al volcado. */
   async sync() {
@@ -110,11 +118,20 @@ export class Download {
     return h;
   }
 
+  /** De dónde se baja: el propio enlace o, en los sitios con módulo, la dirección que da su página en este momento. */
+  async locate(signal) {
+    const { d } = this, m = d.plain ? null : await this.ctx.modules?.resolve(d.url, this.headers(), signal);
+    this.module = m?.module ?? null;
+    return m ?? { url: d.url, headers: this.headers() };
+  }
+  #aim(signal) {
+    return this.aiming ??= this.locate(signal).then(t => { this.target = t; this.aims = (this.aims ?? 0) + 1; this.stale = false; }).finally(() => { this.aiming = null; });
+  }
+
   async #prepare(signal) {
     const d = this.d, net = via(this.ctx.settings), ftp = isFtp(d.url);
-    this.target = { url: d.url, headers: this.headers() };
-
     if (d.path && !fs.existsSync(path.parse(d.path).root)) throw new DownloadError('folder', NO_FOLDER);
+    await this.#aim(signal);
     if (d.segments?.length && d.resumable && fs.existsSync(this.part)) {
       this.fh = await fs.promises.open(this.part, 'r+');
       // Si algo recortó el archivo parcial, lo que falta se vuelve a pedir: nunca se dejan huecos.
@@ -131,14 +148,15 @@ export class Download {
       return null;
     }
 
-    const r = await probe(d.url, { headers: this.headers(), signal, ...net });
+    const r = await probe(this.target.url, { headers: this.target.headers, signal, ...net });
     // La dirección no lo decía, pero es una lista de vídeo.
     if (!d.path && isVideo(r.url, r.type)) { r.res.destroy(); d.kind = 'video'; return null; }
     try {
       Object.assign(d, { total: r.total, resumable: r.resumable, validator: r.validator, etag: r.etag, modified: r.modified, type: r.type, verify: false, noIfRange: false });
       const { settings } = this.ctx;
-      const name = d.name || nameFromHeaders(r.res.headers, r.url);
-      if (isPage(r.res, d, name)) throw new DownloadError('page', PAGE);
+      const name = d.name || (this.target.name && safeName(this.target.name)) || nameFromHeaders(r.res.headers, r.url);
+      const page = this.#page(r.res, name);
+      if (page) throw page;
       const dir = d.dir || (settings.useCategories ? path.join(settings.dir, categoryOf(name)) : settings.dir);
       await fs.promises.mkdir(dir, { recursive: true });
       if (d.total) await space(dir, d.total);
@@ -162,11 +180,12 @@ export class Download {
     const d = this.d, net = via(this.ctx.settings);
     const seg = d.segments.find(s => s.pos > s.start);
     const to = seg ? seg.pos : 1, from = seg ? Math.max(seg.start, to - VERIFY_BYTES) : 0;
-    const { res } = await open(d.url, { headers: { ...this.headers(), Range: `bytes=${from}-${to - 1}` }, signal, ...net });
+    const { res } = await open(this.target.url, { headers: { ...this.target.headers, Range: `bytes=${from}-${to - 1}` }, signal, ...net });
     if (res.statusCode !== 206) {
       res.destroy();
       if (res.statusCode !== 200) throw new HttpError(res.statusCode, res.headers);
-      if (isPage(res, d, d.name)) throw new DownloadError('page', PAGE);
+      const page = this.#page(res, d.name);
+      if (page) throw page;
       throw new DownloadError('changed', d.verify ? 'El enlace nuevo no permite reanudar. Prueba con otro o reinicia la descarga.' : CHANGED);
     }
     const info = isFtp(d.url) ? await probe(d.url, { signal, ...net }) : describe(res);
@@ -228,7 +247,10 @@ export class Download {
     try {
       let seg;
       while ((seg = this.#next())) {
+        let aims = this.aims;
         try {
+          if (this.stale) await this.#aim(signal);
+          aims = this.aims;
           await this.#fetch(seg, first, signal);
           renewed = false;
         } catch (e) {
@@ -236,9 +258,9 @@ export class Download {
           const st = e.status;
           if (!(e instanceof DownloadError)) this.note(e);
           // Un enlace temporal al que llevó la dirección original puede caducar a media descarga: se pide otro.
-          if (st >= 400 && st < 500 && st !== 429 && !renewed && this.target.url !== this.d.url) {
+          if (st >= 400 && st < 500 && st !== 429 && !renewed && (aims !== this.aims || this.target.url !== this.d.url)) {
             renewed = true;
-            this.target = { url: this.d.url, headers: this.headers() };
+            if (aims === this.aims) this.stale = true; // si no, otra conexión ya la ha pedido
             continue;
           }
           const dropped = /^ECONNRE(FUSED|SET)$/.test(e.code ?? '') && !e.received;
@@ -253,7 +275,7 @@ export class Download {
           if (this.gotAt > failedAt) fails = 0;
           failedAt = Date.now();
           if (++fails > this.ctx.settings.retries) throw e;
-          this.target = { url: this.d.url, headers: this.headers() };
+          if (aims === this.aims) this.stale = true;
           await sleep(e.retryAfter ?? Math.min(30000, 500 * 2 ** (fails - 1)), undefined, { signal });
         } finally { seg.busy = false; first = null; }
       }
@@ -323,7 +345,8 @@ export class Download {
         res = r.res;
         const cr = contentRange(res.headers);
         if (res.statusCode >= 400) throw new HttpError(res.statusCode, res.headers);
-        if (isPage(res, d, d.name)) throw new DownloadError('page', PAGE);
+        const page = this.#page(res, d.name);
+        if (page) throw page;
         if (d.resumable && res.statusCode === 200) {
           if (sameFile(d, res.headers) === true) throw new LostError('El servidor ha dejado de permitir la descarga por partes. Inténtalo más tarde o con menos conexiones.');
           throw new DownloadError('changed', CHANGED);
@@ -443,17 +466,20 @@ function sameFile(d, h) {
   return pairs.length ? pairs.some(([a, b]) => a === b) : null;
 }
 
-/** Una página en lugar del archivo pedido: aviso de enlace caducado, inicio de sesión o portal de la wifi. */
-function isPage(res, d, name) {
-  if (res.statusCode >= 300 || !/^(text\/html|application\/xhtml)/i.test(res.headers['content-type'] ?? '') || /filename/i.test(res.headers['content-disposition'] ?? '')) return false;
-  if (d.segments?.length && d.type && !/html/.test(d.type)) return true;
-  return [name, d.name, nameFromUrl(d.url)].some(n => n && categoryOf(n) !== 'Otros');
+/** Mensaje si llega una página en lugar de un archivo: enlace caducado, inicio de sesión, portal de la wifi o enlace a una web. */
+function pageError(res, d, name) {
+  if (res.statusCode >= 300 || !/^(text\/html|application\/xhtml)/i.test(res.headers['content-type'] ?? '') || /filename/i.test(res.headers['content-disposition'] ?? '')) return null;
+  const link = nameFromUrl(d.url);
+  if ((d.segments?.length && d.type && !/html/.test(d.type)) || [name, d.name, link].some(n => n && categoryOf(n) !== 'Otros')) return new DownloadError('page', PAGE);
+  // Solo se guarda una página si se pidió como tal, por el enlace o por el nombre elegido.
+  return [d.name, link].some(n => /\.(x|s)?html?$/i.test(n ?? '')) ? null : new DownloadError('page', PAGE_LINK);
 }
 
 const codeOf = e => e.status ? 'HTTP ' + e.status : e instanceof DownloadError ? e.code : e instanceof LostError ? e.message : e.code ?? e.name;
 
 const NO_FOLDER = 'La carpeta de destino no está disponible. Si está en un disco externo o de red, conéctalo y reanuda la descarga.';
 const PAGE = 'El servidor envió una página web en lugar del archivo: el enlace caducó, pide iniciar sesión o la red exige identificarse. Ábrelo en el navegador y usa «Renovar enlace».';
+const PAGE_LINK = 'El enlace lleva a una página web, no a un archivo. Pulsa «Buscar archivos» en Raudal o ábrela en el navegador y descarga el archivo desde allí.';
 const NO_WRITE = 'No se puede escribir en la carpeta de destino. Comprueba tus permisos y que el antivirus no la proteja, o elige otra carpeta.';
 const BAD_CERT = 'El certificado del servidor no es válido, así que no se descarga por seguridad. Comprueba la fecha y la hora del equipo; si están bien, el problema es del sitio.';
 const MESSAGES = {

@@ -9,6 +9,7 @@ import java.net.InetSocketAddress;
 import java.net.URL;
 import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Random;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -50,6 +51,7 @@ public final class PruebaMotor {
         s.createContext("/r", x -> { x.getResponseHeaders().set("Location", "/f/final.bin"); x.sendResponseHeaders(302, -1); x.close(); });
         s.createContext("/no", x -> { x.sendResponseHeaders(404, -1); x.close(); });
         s.createContext("/pagina", x -> { x.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8"); x.sendResponseHeaders(200, 2); x.getResponseBody().write(new byte[] { 65, 66 }); x.close(); });
+        s.createContext("/origen", x -> { byte[] r = String.valueOf(x.getRequestHeaders().getFirst("Referer")).getBytes(); x.sendResponseHeaders(200, r.length); x.getResponseBody().write(r); x.close(); });
         s.createContext("/vacio", x -> { x.sendResponseHeaders(416, -1); x.close(); });
         s.createContext("/web/releases/latest", x -> { x.getResponseHeaders().set("Location", destino); x.sendResponseHeaders(302, -1); x.close(); });
         s.createContext("/f", x -> {
@@ -82,6 +84,27 @@ public final class PruebaMotor {
             } catch (IOException | InterruptedException ignorado) {
             } finally { juntas.decrementAndGet(); x.close(); }
         });
+        java.security.KeyPairGenerator kg = java.security.KeyPairGenerator.getInstance("EC");
+        kg.initialize(256);
+        java.security.KeyPair claves = kg.generateKeyPair();
+        String publica = Base64.getEncoder().encodeToString(claves.getPublic().getEncoded());
+        String host = base.replace(".", "\\\\.");
+        java.util.function.IntFunction<String> reglas = v -> "{\"format\":1,\"version\":" + v + ",\"modules\":[{\"id\":\"p\",\"name\":\"Prueba\",\"rules\":["
+            + "{\"match\":\"^" + host + "/ver/(\\\\w+)\",\"page\":\"" + base + "/ficha/{1}\",\"find\":[{\"re\":\"nuevo=\\\"([^\\\"]+)\"},{\"re\":\"" + (v == 1 ? "x" : "") + "cod=\\\"([^\\\"]+)\",\"base64\":true}],\"hosts\":[\"127.0.0.1\"]},"
+            + "{\"match\":\"^" + host + "/dir/(\\\\w+)\",\"page\":\"" + base + "/ficha/{1}?k={q:k}\",\"items\":\"<a href=\\\"([^\\\"]+)\\\">([^<]*)<\"}]}]}";
+        s.createContext("/ficha", x -> {
+            String q = x.getRequestURI().toString(), h;
+            if (q.endsWith("/uno")) h = "<a nuevo=\"" + base + "/origen/a.zip?a=1&amp;b=2\">";
+            else if (q.endsWith("/cod")) h = "<a cod=\"" + Base64.getEncoder().encodeToString((base + "/f/x.bin").getBytes()) + "\">";
+            else if (q.endsWith("/fuera")) h = "<a nuevo=\"https://otro.test/x.zip\">";
+            else if (q.endsWith("/web")) h = "<a nuevo=\"" + base + "/pagina/x\">";
+            else if (q.endsWith("/c1?k=a%2Bb")) h = "<a href=\"/ver/uno\">Uno &amp; m\u00e1s.zip</a><a href=\"/dir/c2\">Sub</a><a href=\"https://otro.test/x\">no</a>";
+            else if (q.endsWith("/c2?k=")) h = "<a href=\"/ver/dos\">dos.zip</a><a href=\"/dir/c1?k=a%2Bb\">vuelta</a>";
+            else h = "nada";
+            byte[] b = h.getBytes("UTF-8");
+            x.getResponseHeaders().set("Content-Type", "text/html"); x.sendResponseHeaders(200, b.length); x.getResponseBody().write(b); x.close();
+        });
+        s.createContext("/modulos", x -> { byte[] b = destino.getBytes("UTF-8"); x.sendResponseHeaders(200, b.length); x.getResponseBody().write(b); x.close(); });
         s.start();
 
         caso("descarga completa con 8 conexiones", () -> {
@@ -119,7 +142,22 @@ public final class PruebaMotor {
         caso("avisa de un enlace que no existe", () -> { try { motor(new Motor.Estado(base + "/no"), 4, nuevo()).bajar(); throw new AssertionError("no avisó"); } catch (Motor.Fallo x) { igual(x.codigo, 404); } });
         caso("no guarda una página web como si fuera el archivo", () -> {
             try { motor(new Motor.Estado(base + "/pagina/a.zip"), 4, nuevo()).bajar(); throw new AssertionError("no avisó"); } catch (Motor.Fallo x) { igual(x.tipo, Motor.Fallo.Tipo.PAGINA); }
+            try { motor(new Motor.Estado(base + "/pagina/5wi3UEUQ"), 4, nuevo()).bajar(); throw new AssertionError("no avisó"); } catch (Motor.Fallo x) { igual(x.tipo, Motor.Fallo.Tipo.PAGINA); }
             File f = nuevo(); cierto(motor(new Motor.Estado(base + "/pagina/indice.html"), 4, f).bajar(), "no guardó una página pedida"); igual(f.length(), 2L);
+        });
+        caso("encuentra los archivos de una página", () -> {
+            StringBuilder t = new StringBuilder();
+            for (Pagina.Archivo z : Pagina.buscar("<img src='/logo.png'><a href=\"/inicio\">x</a><a href=\"b/v%C3%ADdeo 1.mp4#t\">v</a><a href=/bajar.php?id=1&amp;f=manual.pdf>m</a>"
+                + "<a href=\"javascript:x()\">j</a><script>{\"u\":\"https:\\/\\/cdn.test\\/curso.zip\"}</script> mira https://e.test/x.7z. <a href=\"/b/v%C3%ADdeo%201.mp4\">otra vez</a>", new URL("https://e.test/p")))
+                t.append(z.nombre).append(z.imagen ? "*" : "").append(' ').append(z.url).append('|');
+            igual(t.toString(), "vídeo 1.mp4 https://e.test/b/v%C3%ADdeo%201.mp4|manual.pdf https://e.test/bajar.php?id=1&f=manual.pdf|curso.zip https://cdn.test/curso.zip|x.7z https://e.test/x.7z|logo.png* https://e.test/logo.png|");
+            igual(Pagina.archivos(base + "/pagina/x").size(), 0);
+            try { Pagina.archivos(base + "/no"); throw new AssertionError("404"); } catch (java.io.IOException x) { igual(x.getMessage(), "HTTP 404"); }
+        });
+        caso("envía la página de origen", () -> {
+            Motor.Estado e = new Motor.Estado(base + "/origen/a.zip");
+            e.origen = base + "/pagina/x";
+            File f = nuevo(); cierto(motor(e, 1, f).bajar(), "no terminó"); igual(f.length(), (long) e.origen.length());
         });
         caso("reconoce la última versión publicada", () -> {
             destino = "https://e.test/r/releases/tag/v0.10.2"; igual(Novedad.ultima(base + "/web"), "0.10.2");
@@ -129,6 +167,88 @@ public final class PruebaMotor {
         caso("compara versiones por número", () -> {
             cierto(Novedad.mayor("0.10.0", "0.9.9") && Novedad.mayor("1.0.0", "0.99.0"), "mayores");
             cierto(!Novedad.mayor("0.4.0", "0.4.0") && !Novedad.mayor("0.3.9", "0.4.0") && !Novedad.mayor(null, "0.4.0") && !Novedad.mayor("x", "0.4.0"), "no mayores");
+        });
+        caso("lee las reglas y la firma publicadas", () -> {
+            String deSerie = new String(Files.readAllBytes(new File(a[0]).toPath()), "UTF-8"), sobre = new String(Files.readAllBytes(new File(a[1]).toPath()), "UTF-8");
+            destino = sobre;
+            File g = nuevo();
+            Modulos m = new Modulos(deSerie.replaceFirst("\"version\": *\\d+", "\"version\": 0"), g, base + "/modulos", Modulos.CLAVE);
+            cierto(m.actualizar() && m.version() > 0 && !m.actualizar(), "no cambió a las publicadas");
+            cierto(new Modulos(deSerie.replaceFirst("\"version\": *\\d+", "\"version\": 0"), g, "", Modulos.CLAVE).version() == m.version(), "no se guardaron");
+            igual(m.directa("https://drive.google.com/file/d/0B9P1L--7Wd2vU3VUVlFnbTgtS2c/view?resourcekey=0-ab").url, "https://drive.usercontent.google.com/download?id=0B9P1L--7Wd2vU3VUVlFnbTgtS2c&export=download&confirm=t&resourcekey=0-ab");
+            igual(m.directa("https://docs.google.com/document/d/abcdefghij123/edit").url, "https://docs.google.com/document/d/abcdefghij123/export?format=docx");
+            igual(m.directa("https://www.dropbox.com/scl/fi/ab1/a.zip?rlkey=k1&st=s1&dl=0").url, "https://www.dropbox.com/scl/fi/ab1/a.zip?rlkey=k1&st=s1&dl=1");
+            igual(m.directa("https://demo-my.sharepoint.com/:u:/g/personal/ana_demo/EXyz_-1?e=ab1").url, "https://demo-my.sharepoint.com/:u:/g/personal/ana_demo/EXyz_-1?e=ab1&download=1");
+            cierto(m.directa("https://docs.google.com/document/d/abcdefghij123/export?format=pdf") == null, "enlace ya directo");
+            cierto(m.carpeta("https://drive.google.com/drive/folders/abcdefghij123?usp=sharing") && m.directa("https://e.test/a.zip") == null, "carpeta");
+            for (String malo : new String[] { sobre.replaceFirst("ediafire", "ediafirx"), sobre.substring(0, 50), "{}", "" }) {
+                destino = malo;
+                try { m.actualizar(); throw new AssertionError("aceptó unas reglas alteradas"); } catch (java.io.IOException x) { }
+            }
+        });
+        caso("saca el archivo con un módulo", () -> {
+            Modulos m = Modulos.uso = new Modulos(reglas.apply(1), new File(nuevo().getPath() + ".m"), base + "/modulos", publica);
+            try {
+                Motor.Estado e = new Motor.Estado(base + "/ver/uno"); e.origen = "http://otra.test/";
+                File f = nuevo(); cierto(motor(e, 1, f).bajar(), "no terminó");
+                igual(new String(Files.readAllBytes(f.toPath())), base + "/ficha/uno"); igual(e.url, base + "/ver/uno"); igual(e.nombre, "a.zip");
+                for (String n : new String[] { "fuera", "web", "nada" }) // otro servidor, una página o ningún enlace
+                    try { motor(new Motor.Estado(base + "/ver/" + n), 1, nuevo()).bajar(); throw new AssertionError(n); } catch (Motor.Fallo x) { igual(x.tipo, Motor.Fallo.Tipo.NEGADO); }
+                try { motor(new Motor.Estado(base + "/dir/c1"), 1, nuevo()).bajar(); throw new AssertionError("carpeta"); } catch (Motor.Fallo x) { igual(x.tipo, Motor.Fallo.Tipo.PAGINA); }
+                StringBuilder t = new StringBuilder();
+                for (Pagina.Archivo z : Pagina.archivos(base + "/dir/c1?k=a%2Bb")) t.append(z.nombre).append('=').append(z.url.substring(base.length())).append('|');
+                igual(t.toString(), "Uno & m\u00e1s.zip=/ver/uno|dos.zip=/ver/dos|");
+                // El sitio cambió: el módulo falla, se traen las reglas nuevas y la misma descarga sale.
+                java.security.Signature w = java.security.Signature.getInstance("SHA256withECDSA");
+                w.initSign(claves.getPrivate()); w.update(reglas.apply(2).getBytes("UTF-8"));
+                destino = "{\"modulos\":\"" + reglas.apply(2).replace("\\", "\\\\").replace("\"", "\\\"") + "\",\"firma\":\"" + Base64.getEncoder().encodeToString(w.sign()) + "\"}";
+                Modulos.uso = m = new Modulos(reglas.apply(1), new File(nuevo().getPath() + ".m"), base + "/modulos", publica);
+                f = nuevo(); cierto(motor(new Motor.Estado(base + "/ver/cod"), 4, f).bajar(), "no terminó"); completo(f); igual(m.version(), 2L);
+            } finally { Modulos.uso = null; }
+        });
+        // El nombre cifrado y su clave son los de un archivo público de transfer.it, tal como los da su API.
+        s.createContext("/cs", x -> {
+            String id = x.getRequestURI().getQuery().substring(2), q = Pagina.leer(x.getRequestBody()), r;
+            String uno = "{\"h\":\"carpeta1\",\"t\":1,\"k\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"a\":\"x\"},{\"h\":\"archivo1\",\"t\":0,\"s\":1906,\"r\":1.5,\"k\":\"BV2bjxLmCCS319I3ERaOZIFR9L8S0T-IyCkEW4O6hDU\",\"a\":\"E8LQqKLGGWbWGsjdG1Gvt5SGLPYcWV1cvWuyhbBE59ojID-zjlENGWSMlqZb1yWgQjqMVelg6PMfMQA6nrkKqg\"}";
+            if (id.equals("caducada0000")) r = "[-8]";
+            else if (q.contains("\"f\"")) r = "[{\"f\":[" + uno + (id.startsWith("varias") ? ",{\"h\":\"archivo2\",\"t\":0,\"k\":\"no\",\"a\":\"no\"}" : "") + "]}]";
+            else r = "[{\"g\":\"" + (id.startsWith("fuera") ? "https://otro.test/x" : base + (q.contains("\"pt\":1") ? "/f/x.bin" : "/no")) + "\"}]";
+            byte[] b = r.getBytes("UTF-8"); x.sendResponseHeaders(200, b.length); x.getResponseBody().write(b); x.close();
+        });
+        caso("transfer.it con su API", () -> {
+            String j = new String(Files.readAllBytes(new File(a[0]).toPath()), "UTF-8").replace("https://g.api.mega.co.nz/cs", base + "/cs").replace("\"mega.nz\"", "\"127.0.0.1\""), t = "https://transfer.it/t/";
+            Modulos.uso = new Modulos(j, new File(nuevo().getPath() + ".m"), "", Modulos.CLAVE);
+            try {
+                Motor.Estado e = new Motor.Estado(t + "una000000000"); File f = nuevo();
+                cierto(motor(e, 4, f).bajar(), "no terminó"); completo(f); igual(e.nombre, "README.md");
+                f = nuevo(); cierto(motor(new Motor.Estado(t + "varias000000#archivo2"), 4, f).bajar(), "no terminó"); completo(f);
+                StringBuilder n = new StringBuilder();
+                for (Pagina.Archivo z : Pagina.archivos(t + "varias000000")) n.append(z.nombre).append('=').append(z.url.substring(t.length())).append('|');
+                igual(n.toString(), "README.md=varias000000#archivo1|archivo2=varias000000#archivo2|");
+                try { motor(new Motor.Estado(t + "varias000000"), 1, nuevo()).bajar(); throw new AssertionError("varias"); } catch (Motor.Fallo x) { igual(x.tipo, Motor.Fallo.Tipo.PAGINA); }
+                for (String m : new String[] { "caducada0000", "fuera0000000", "varias000000#noexiste" })
+                    try { motor(new Motor.Estado(t + m), 1, nuevo()).bajar(); throw new AssertionError(m); } catch (Motor.Fallo x) { igual(x.tipo, Motor.Fallo.Tipo.NEGADO); }
+            } finally { Modulos.uso = null; }
+        });
+        if (a.length > 2) caso("los sitios de los módulos, de verdad", () -> {
+            Modulos.uso = new Modulos(new String(Files.readAllBytes(new File(a[0]).toPath()), "UTF-8"), new File(nuevo().getPath() + ".m"), Modulos.DIRECCION, Modulos.CLAVE);
+            for (String u : new String[] { "https://www.mediafire.com/file/ipnyzofjcwri357/test-10mb.bin/file", "https://drive.google.com/file/d/0B9P1L--7Wd2vU3VUVlFnbTgtS2c/view",
+                "https://www.dropbox.com/scl/fi/b7fenj0wmhzqx64bj82t1/DrivAerNetPlusPlus_CarDesign_Areas.csv?rlkey=usbunuupxwmx6g49r9r7dh8zk&st=xcmc3gm7&dl=0",
+                "https://fbk.sharepoint.com/:u:/s/BENCHMARKS/EVy9uWyQkfNEiRRTF1EvhkgBT_pJJ99hPuiXEVuiSOUNUQ" }) {
+                Motor.Estado e = new Motor.Estado(u); File f = nuevo();
+                cierto(motor(e, 4, f).bajar(), "no terminó"); System.out.println("    " + e.nombre + " " + f.length() + (e.rangos ? " reanudable" : ""));
+            }
+            if (a.length > 3) for (Pagina.Archivo z : Pagina.archivos(a[3])) { // los enlaces de transfer.it caducan: se pasa uno
+                Motor.Estado e = new Motor.Estado(z.url); File f = nuevo();
+                if (z.nombre.endsWith(".c")) { cierto(motor(e, 4, f).bajar(), "no terminó"); System.out.println("    " + e.nombre + " " + f.length() + (e.rangos ? " reanudable" : "")); }
+            }
+            Modulos.uso = null;
+        });
+        s.createContext("/entrada", x -> { x.getResponseHeaders().add("Set-Cookie", "paso=ok; path=/; HttpOnly"); x.getResponseHeaders().set("Location", "/conpase"); x.sendResponseHeaders(302, -1); x.close(); });
+        s.createContext("/conpase", x -> { boolean si = "paso=ok".equals(x.getRequestHeaders().getFirst("Cookie")); byte[] b = "dentro".getBytes(); x.sendResponseHeaders(si ? 200 : 403, si ? b.length : -1); if (si) x.getResponseBody().write(b); x.close(); });
+        caso("conserva las cookies al redirigir", () -> {
+            File f = nuevo(); cierto(motor(new Motor.Estado(base + "/entrada"), 1, f).bajar(), "no terminó");
+            igual(new String(Files.readAllBytes(f.toPath())), "dentro");
         });
         caso("nombres seguros", () -> {
             URL u = new URL("https://e.test/dir/v%C3%ADdeo+1.mp4");

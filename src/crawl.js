@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { open } from './net.js';
-import { isHttp } from './util.js';
+import { categoryOf, isHttp } from './util.js';
+import { isVideo } from './manifest.js';
 
 const AGENT = 'Mozilla/5.0 Raudal';
 const PAGE = /(\/|\/[^./]*|\.(html?|php|aspx?|jsp|cgi))$/i;
@@ -10,11 +11,19 @@ export function linksIn(html, base) {
   const b = /<base\s[^>]*href\s*=\s*["']?([^"'\s>]+)/i.exec(html);
   if (b) try { base = new URL(b[1], base).href; } catch {}
   const found = new Set();
-  for (const m of html.matchAll(/\b(?:href|src|data-src)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi)) {
+  for (const m of html.matchAll(/\b(?:href|src|poster|data-(?:src|href|url|file|link|download(?:-url)?))\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi)) {
     try {
       const u = new URL((m[1] ?? m[2] ?? m[3]).replace(/&amp;/g, '&'), base);
       u.hash = '';
       if (isHttp(u.href)) found.add(u.href);
+    } catch {}
+  }
+  // Muchas páginas llevan el archivo en un guion o en el texto y no en un enlace: valen las direcciones que acaban en un tipo conocido.
+  for (const m of html.replace(/\\u002f|\\\//gi, '/').replace(/\\u0026|&amp;/gi, '&').matchAll(/\bhttps?:\/\/[^\s"'<>\\`]+/gi)) {
+    try {
+      const u = new URL(m[0].replace(/&quot;.*|[).,;:!?\]}]+$/g, ''));
+      u.hash = '';
+      if (categoryOf(u.pathname) !== 'Otros' || isVideo(u.href)) found.add(u.href);
     } catch {}
   }
   return [...found];
@@ -38,9 +47,10 @@ export function robotsRules(text) {
   };
 }
 
-async function text(url, net, signal) {
-  const r = await open(url, { ...net, signal, headers: { 'User-Agent': AGENT } });
-  if (r.res.statusCode !== 200) { r.res.destroy(); throw new Error('La página respondió HTTP ' + r.res.statusCode); }
+/** Contenido de una página; html es null si la dirección lleva a otra cosa. */
+export async function text(url, net, signal) {
+  const r = await open(url, { ...net, signal, headers: { 'User-Agent': AGENT, ...net?.headers } });
+  if (r.res.statusCode !== 200) { r.res.destroy(); throw Object.assign(new Error('La página respondió HTTP ' + r.res.statusCode), { status: r.res.statusCode }); }
   if (!/html|text\/plain|^$/.test(r.res.headers['content-type'] ?? '')) { r.res.destroy(); return { url: r.url, html: null }; }
   let html = '';
   r.res.setEncoding('utf8');

@@ -48,6 +48,22 @@ Para guardar vídeo (HLS o DASH) no hay que instalar nada: si el equipo no tiene
 
 `node scripts/videos.js` baja vídeos públicos de prueba de Apple, Google, Akamai, Mux y Unified Streaming y mide el resultado (necesita `ffprobe`). Con `--propio` usa el FFmpeg que baja Raudal aunque el equipo tenga otro.
 
+## Páginas web y enlaces copiados
+
+- **Pegar una página:** en «Añadir enlaces», pega la dirección de una página web. Raudal busca los archivos que contiene y eliges cuáles bajar. Encuentra los enlaces normales y las direcciones de archivos escritas en el código de la página.
+- **Capturar lo que copias:** actívalo en Ajustes, «Capturar los enlaces que copies en cualquier programa». Cuando copies un enlace, Raudal lo ofrece en su ventana y no baja nada hasta que lo elijas. En Linux necesita `xclip` o `xsel`.
+
+- **MediaFire, Google Drive, Dropbox, SharePoint y transfer.it:** pega el enlace público de un archivo y Raudal lo descarga.
+  - En Google Drive también sirven las carpetas públicas y los documentos, hojas de cálculo y presentaciones.
+  - En transfer.it, si el envío tiene varios archivos, eliges cuáles bajar.
+  - Una carpeta de Dropbox llega en un ZIP, y esa descarga no se puede reanudar.
+  - SharePoint incluye OneDrive de empresa, pero solo archivos sueltos. OneDrive personal no está incluido.
+- **Los demás sitios, con JDownloader 2:** si Raudal no encuentra nada y JDownloader está [conectado](#conectar-otros-gestores), se lo pregunta a él. Tú eliges los archivos, JDownloader los baja en su propia carpeta y el progreso se ve en Raudal. Solo en el ordenador.
+
+Raudal no se salta contraseñas, comprobaciones CAPTCHA, pagos ni límites de descarga. Si un sitio pide algo de eso, ábrelo en el navegador: la extensión puede pasar la descarga a Raudal. Respeta las condiciones de cada sitio y descarga solo lo que tengas derecho a descargar.
+
+Las reglas de cada sitio están en `src/modulos.json` y se actualizan sin instalar otra versión. Raudal las trae de raudal.wicer.app y solo acepta las que llevan su firma. `node scripts/modulos.mjs comprobar` prueba cada una con un archivo público (los de transfer.it caducan: añade un enlace al final de la orden) y `node scripts/modulos.mjs firmar` prepara las nuevas para publicarlas.
+
 ## Mando a distancia
 
 Con el ordenador encendido y Raudal abierto, el móvil puede ver las descargas, añadir enlaces, pausar, reanudar y quitar. No hay que instalar nada en el teléfono.
@@ -63,7 +79,7 @@ Quien tenga el código puede manejar tus descargas, así que no lo compartas. «
 
 Descarga [Raudal.apk](https://github.com/redeswcj-ops/raudal/releases/latest/download/Raudal.apk) en el teléfono y ábrelo. Android te pedirá permiso para instalar apps desde el navegador o el gestor de archivos que uses.
 
-La app de `android/` descarga en el propio teléfono, con varias conexiones, pausa y reanudación. Los enlaces se pegan o llegan con «Compartir» desde el navegador, y los archivos quedan en Descargas/Raudal. Pide Android 10 o posterior. Avisa cuando hay una versión nueva y abre su descarga en el navegador. Para controlar las descargas del ordenador está el [mando a distancia](#mando-a-distancia).
+La app de `android/` descarga en el propio teléfono, con varias conexiones, pausa y reanudación. Los enlaces se pegan o llegan con «Compartir» desde el navegador, y los archivos quedan en Descargas/Raudal. Si el enlace es de una página web, busca sus archivos para que elijas cuáles bajar. En sus ajustes puedes activar que ofrezca el enlace copiado al abrirla: Android no permite leer lo copiado mientras la app está en segundo plano. Pide Android 10 o posterior. Avisa cuando hay una versión nueva y abre su descarga en el navegador. Para controlar las descargas del ordenador está el [mando a distancia](#mando-a-distancia).
 
 Para compilarla bastan el SDK de Android y Java 17, con `ANDROID_HOME` y `JAVA_HOME` definidos:
 
@@ -102,7 +118,8 @@ IDM no ofrece una vía conocida para leer o controlar su lista desde otro progra
 - Dudas frecuentes de uso: [ayuda](https://raudal.wicer.app/ayuda).
 - Qué datos usa la extensión y a dónde van: [política de privacidad](https://raudal.wicer.app/privacidad).
 - El servicio solo escucha en `127.0.0.1` y exige una clave local. No envía datos a terceros. Si activas el mando a distancia, se conecta además al repetidor, que solo ve mensajes cifrados.
-- Raudal consulta en GitHub si hay una versión nueva al abrirse y cada 6 horas. Se desactiva en Ajustes, «Avisar cuando haya una versión nueva».
+- Raudal consulta en GitHub si hay una versión nueva al abrirse y cada 6 horas, y en raudal.wicer.app si hay reglas nuevas para los sitios. Las dos cosas se desactivan en Ajustes, «Avisar cuando haya una versión nueva».
+- La captura de enlaces copiados está apagada hasta que la activas. Solo lee enlaces, no guarda ni envía el resto de lo que copias, y respeta la marca de los gestores de contraseñas en Windows y Android.
 - Las cookies que pasa la extensión se guardan mientras dura la descarga y se borran al completarse.
 - Las contraseñas de los sitios y de los otros gestores, y las cookies de las descargas, se guardan cifradas con la protección de datos de Windows (DPAPI) y solo se abren con tu cuenta de Windows. Un programa que ya se ejecute con tu cuenta sí podría leerlas. En Linux se cifran con una clave que guarda el llavero de tu sesión (GNOME, KDE u otro compatible), si está instalado `secret-tool` (paquete `libsecret-tools` en Debian y Ubuntu, `libsecret` en Fedora y Arch). Sin él, y en macOS, se guardan sin cifrar, en un archivo que solo puede leer tu usuario. Ajustes dice cuál de los dos casos es el tuyo.
 - Los archivos descargados llevan la marca de Internet de Windows, para que SmartScreen y el antivirus los traten como tales.

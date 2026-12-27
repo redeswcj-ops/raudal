@@ -85,6 +85,39 @@ test('JDownloader: lista y órdenes', async t => {
   await a.post('providers/jdownloader/pause', { arg: '1700000000001' });
   assert.ok(log.includes('/downloadsV2/setEnabled?false&[1700000000001]&[]'));
 });
+test('JDownloader busca lo que Raudal no encuentra, y solo se tocan los archivos de esa búsqueda', async t => {
+  const a = await app(t), log = [];
+  let page = '<p>nada a la vista</p>', found = [{ uuid: 1, name: 'a.zip', bytesTotal: 5, url: 'http://x/a', availability: 'ONLINE' }, { uuid: 2, name: 'b.zip', bytesTotal: -1 }, { uuid: 3, name: 'c.zip', availability: 'OFFLINE' }], busy = false;
+  const web = await listen((q, s) => { s.writeHead(200, { 'Content-Type': 'text/html' }); s.end(page); });
+  const j = await listen((req, res) => {
+    const u = decodeURIComponent(req.url); log.push(u);
+    res.end(JSON.stringify({ data: u.includes('addLinks') ? { id: 9 } : u.includes('CrawlerJobs') ? [{ crawling: busy }] : u.includes('linkgrabberv2/queryLinks') ? found : [] }));
+  });
+  t.after(() => { j.close(); web.close(); });
+  const grab = async () => (await a.post('grab', { url: web.url + '/' })).json(), sent = s => log.filter(u => u.includes(s));
+  assert.deepEqual(await grab(), { links: [], by: 'off' });
+  a.mgr.setSettings({ providers: { jdownloader: { enabled: true, url: j.url } } });
+  const r = await grab();
+  assert.equal(r.by, 'jdownloader');
+  assert.deepEqual(r.links.map(l => [l.jd, l.name, l.total, l.category]), [['1', 'a.zip', 5, 'Comprimidos'], ['2', 'b.zip', null, 'Comprimidos']]);
+  assert.match(sent('addLinks')[0], /"autostart":false/);
+  assert.equal(sent('queryLinks?').filter(u => u.includes('linkgrabberv2')).every(u => u.includes('"jobUUIDs":[9]')), true);
+  assert.deepEqual(sent('removeLinks'), ['/linkgrabberv2/removeLinks?[3]&[]'], 'lo que ya no existe no se ofrece');
+  await a.post('grab/take', { ids: ['1', '777'] });
+  assert.deepEqual(sent('removeLinks').slice(1), ['/linkgrabberv2/removeLinks?[2]&[]']);
+  assert.deepEqual(sent('moveToDownloadlist'), ['/linkgrabberv2/moveToDownloadlist?[1]&[]'], 'nada que no se haya ofrecido');
+  assert.equal(sent('downloadcontroller/start').length, 1);
+  busy = true; found = [{ uuid: 4, name: 'd.zip' }];
+  const cut = grab(), n = log.length;
+  await until(() => log.slice(n).some(u => u.includes('CrawlerJobs')));
+  await a.post('grab/stop');
+  assert.deepEqual((await cut).links, []);
+  assert.ok(sent('linkgrabberv2/abort').length === 1 && sent('removeLinks').at(-1).includes('[4]'), 'al cancelar no deja nada en JDownloader');
+  busy = false; found = []; page = '<a href="/f.zip">f</a>';
+  const before = sent('addLinks').length;
+  assert.equal((await grab()).links[0].name, 'f.zip');
+  assert.equal(sent('addLinks').length, before, 'si Raudal lo encuentra, no molesta a JDownloader');
+});
 test('aria2: lista, clave y órdenes', async t => {
   const a = await app(t), log = [];
   const r = await listen(async (req, res) => {
@@ -234,4 +267,47 @@ test('las órdenes agrupadas sobre toda la lista quedan guardadas al terminar', 
     assert.equal(saved(), 200);
   });
   await until(() => saved() === 50);
+});
+test('una página pegada enseña sus archivos y se bajan con la página como origen', async t => {
+  const a = await app(t), asked = [];
+  const web = await listen((q, s) => {
+    if (q.url === '/ficha') { s.writeHead(200, { 'Content-Type': 'text/html' }); return s.end(`<a href="/inicio">Inicio</a><img src="/logo.png"><a href="/bajar.php?f=manual.pdf">Manual</a><script>var x={"u":"http:\\/\\/${q.headers.host}\\/d\\/curso.zip"}</script>`); }
+    asked.push([q.url, q.headers.referer]);
+    s.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': 4 }); s.end('zip!');
+  });
+  t.after(() => web.close());
+  const url = web.url + '/ficha';
+  assert.match((await (await a.post('probe', { url })).json()).type, /html/);
+  const { links } = await (await a.post('grab', { url, depth: 0 })).json();
+  assert.deepEqual(links.map(l => [l.name, l.category]), [['inicio', 'Otros'], ['logo.png', 'Imágenes'], ['manual.pdf', 'Documentos'], ['curso.zip', 'Comprimidos']]);
+  await a.post('downloads', { urls: [links[3].url], referrer: url });
+  await until(() => [...a.mgr.items.values()][0]?.d.state === 'done');
+  assert.ok(asked.some(([u, r]) => u === '/d/curso.zip' && r === url));
+});
+test('lo copiado se ofrece solo si se activó, sin repetir ni ofrecer los enlaces de Raudal', async t => {
+  const dir = tmp();
+  let copy, stops = 0;
+  const a = await serve({ port: 0, data: path.join(dir, 'datos'), clipboard: { ready: async () => {}, watch: f => { copy = f; return () => { copy = null; stops++; }; } } });
+  t.after(async () => { await a.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const post = async (p, body = {}) => (await fetch(`http://127.0.0.1:${a.port}/api/${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: `adm_${a.port}=${a.token}` }, body: JSON.stringify(body) })).json();
+  assert.equal(copy, undefined);
+  await post('settings', { clipboard: true });
+  copy('mira https://a.example/x.zip y https://a.example/x.zip'); copy('https://a.example/x.zip'); copy('sin enlaces');
+  copy(a.remote.page + '#clave'); copy(`http://127.0.0.1:${a.port}/?token=x`);
+  copy('magnet:?xt=urn:btih:abc&dn=Mi%20distro');
+  assert.deepEqual((await post('inbox')).links.map(l => l.name), ['x.zip', 'Mi distro']);
+  assert.deepEqual((await post('inbox')).links, []);
+  copy('https://a.example/y.zip');
+  await post('downloads', { text: 'https://a.example/y.zip', queue: 'main' }); // añadido a mano: ya no se ofrece
+  assert.deepEqual((await post('inbox')).links, []);
+  await post('settings', { clipboard: false });
+  assert.equal(stops, 1);
+});
+test('si el equipo no permite leer lo copiado, la captura no se activa y se explica', async t => {
+  const dir = tmp();
+  const a = await serve({ port: 0, data: path.join(dir, 'datos'), clipboard: { ready: async () => { throw new Error('Falta xclip'); }, watch: () => assert.fail('no debe leer') } });
+  t.after(async () => { await a.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const r = await fetch(`http://127.0.0.1:${a.port}/api/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: `adm_${a.port}=${a.token}` }, body: JSON.stringify({ clipboard: true }) });
+  assert.match(JSON.stringify(await r.json()), /xclip/);
+  assert.equal(a.mgr.settings.clipboard, false);
 });

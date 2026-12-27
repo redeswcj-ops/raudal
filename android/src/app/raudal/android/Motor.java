@@ -13,9 +13,12 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /** Descarga un archivo con varias conexiones y reparto dinámico. No usa nada de Android para poder probarlo en Java. */
 final class Motor {
@@ -23,7 +26,7 @@ final class Motor {
     private static final int INTENTOS = 6;
 
     static final class Fallo extends IOException {
-        enum Tipo { RED, SERVIDOR, CAMBIADO, INSEGURO, DISCO, PAGINA }
+        enum Tipo { RED, SERVIDOR, CAMBIADO, INSEGURO, DISCO, PAGINA, NEGADO }
         final Tipo tipo;
         final int codigo;
         Fallo(Tipo tipo, int codigo, String texto) { super(texto); this.tipo = tipo; this.codigo = codigo; }
@@ -48,6 +51,7 @@ final class Motor {
 
     static final class Estado {
         final String url;
+        volatile String origen; // página donde estaba el enlace: muchos servidores la exigen
         volatile String nombre;
         volatile String validador = "";
         volatile long total = -1;
@@ -82,6 +86,7 @@ final class Motor {
     private volatile boolean parado;
     private volatile IOException fallo;
     private volatile String urlFinal;
+    private volatile String origen; // la página de la que salió el enlace que se está usando
     private FileChannel canal;
     private int vivos;
 
@@ -165,7 +170,11 @@ final class Motor {
     }
 
     private HttpURLConnection preguntar() throws IOException {
-        HttpURLConnection c = abrir(e.url, "bytes=0-", null);
+        // La dirección que da un módulo caduca: se pide en cada intento y se guarda el enlace original.
+        Modulos m = Modulos.uso;
+        Modulos.Directa directa = m == null ? null : m.directa(e.url);
+        origen = directa != null && directa.pagina != null ? directa.pagina : e.origen;
+        HttpURLConnection c = abrir(directa != null ? directa.url : e.url, "bytes=0-", null);
         try {
             int codigo = c.getResponseCode();
             long total;
@@ -182,7 +191,7 @@ final class Motor {
             } else {
                 throw error(codigo);
             }
-            if (codigo < 300 && pagina(c)) throw new Fallo(Fallo.Tipo.PAGINA, codigo, "Página web en lugar del archivo");
+            if (codigo < 300 && pagina(c)) throw new Fallo(directa != null ? Fallo.Tipo.NEGADO : Fallo.Tipo.PAGINA, codigo, "Página web en lugar del archivo");
             String validador = validador(c);
             boolean mismo = rangos && e.rangos && total == e.total && validador.equals(e.validador);
             if (e.recibido() > 0 && !mismo) {
@@ -194,7 +203,7 @@ final class Motor {
             e.total = total;
             e.rangos = rangos;
             e.validador = validador;
-            if (e.nombre == null) e.nombre = nombre(c.getHeaderField("Content-Disposition"), c.getURL());
+            if (e.nombre == null) e.nombre = directa != null && directa.nombre != null ? limpio(directa.nombre) : nombre(c.getHeaderField("Content-Disposition"), c.getURL());
             urlFinal = c.getURL().toString();
             return c;
         } catch (IOException x) {
@@ -203,15 +212,13 @@ final class Motor {
         }
     }
 
-    private static final Pattern ARCHIVO = Pattern.compile(".*\\.(zip|rar|7z|gz|xz|bz2|tgz|tar|zst|iso|img|exe|msi|apk|deb|rpm|dmg|bin|mp[34]|m4[av]|mkv|webm|avi|mov|flac|wav|ogg|pdf|epub|docx?|xlsx?|pptx?|jpe?g|png|gif|webp)", Pattern.CASE_INSENSITIVE);
-
-    /** Una página en lugar del archivo pedido: enlace caducado, inicio de sesión o portal de la wifi. */
+    /** Una página en lugar de un archivo: enlace caducado, inicio de sesión, portal de la wifi o enlace a una web. Solo se guarda si el enlace la pide. */
     private boolean pagina(HttpURLConnection c) throws IOException {
         String tipo = c.getContentType(), cabecera = c.getHeaderField("Content-Disposition");
         if (tipo == null || !tipo.toLowerCase(Locale.ROOT).matches("(text/html|application/xhtml).*")) return false;
         if (cabecera != null && cabecera.toLowerCase(Locale.ROOT).contains("filename")) return false;
         boolean aMedias = e.rangos && e.recibido() > 0 && e.nombre != null && !e.nombre.matches("(?i).*\\.html?");
-        return aMedias || ARCHIVO.matcher(new URL(e.url).getPath()).matches();
+        return aMedias || !new URL(e.url).getPath().matches("(?i).*\\.[xs]?html?");
     }
 
     private static IOException error(int codigo) {
@@ -387,6 +394,22 @@ final class Motor {
         cerrarTodas();
     }
 
+    /** Cookies que da cada servidor al redirigir; solo vuelven a ese servidor (SharePoint las exige). */
+    private final Map<String, Map<String, String>> cookies = new ConcurrentHashMap<>();
+
+    private static String servidor(URL u) { return u.getProtocol() + "://" + u.getAuthority(); }
+
+    private void guardarCookies(HttpURLConnection c) {
+        for (Map.Entry<String, List<String>> h : c.getHeaderFields().entrySet()) {
+            if (!"Set-Cookie".equalsIgnoreCase(h.getKey())) continue;
+            for (String s : h.getValue()) {
+                String par = s.split(";", 2)[0];
+                int i = par.indexOf('=');
+                if (i > 0) cookies.computeIfAbsent(servidor(c.getURL()), k -> new ConcurrentHashMap<>()).put(par.substring(0, i).trim(), par.substring(i + 1).trim());
+            }
+        }
+    }
+
     private HttpURLConnection abrir(String url, String rango, String validador) throws IOException {
         URL u = new URL(url);
         for (int i = 0; i < 10; i++) {
@@ -398,6 +421,9 @@ final class Motor {
             c.setUseCaches(false);
             c.setRequestProperty("Accept-Encoding", "identity");
             c.setRequestProperty("User-Agent", "Raudal (Android)");
+            if (origen != null && !(origen.startsWith("https:") && u.getProtocol().equals("http"))) c.setRequestProperty("Referer", origen);
+            Map<String, String> suyas = cookies.get(servidor(u));
+            if (suyas != null) c.setRequestProperty("Cookie", suyas.entrySet().stream().map(x -> x.getKey() + "=" + x.getValue()).collect(Collectors.joining("; ")));
             if (rango != null) c.setRequestProperty("Range", rango);
             if (validador != null && !validador.isEmpty()) c.setRequestProperty("If-Range", validador);
             abiertas.add(c);
@@ -406,6 +432,7 @@ final class Motor {
             try { codigo = c.getResponseCode(); } catch (IOException x) { cerrar(c); throw x; }
             String a = c.getHeaderField("Location");
             if (codigo < 300 || codigo > 308 || codigo == 304 || a == null) return c;
+            guardarCookies(c);
             cerrar(c);
             URL v = new URL(u, a);
             if (u.getProtocol().equals("https") && !v.getProtocol().equals("https")) throw new Fallo(Fallo.Tipo.INSEGURO, codigo, "Redirección sin cifrar");
@@ -467,6 +494,10 @@ final class Motor {
             }
         }
         if (s == null || s.trim().isEmpty()) s = decodificar(url.getPath());
+        return limpio(s);
+    }
+
+    private static String limpio(String s) {
         s = s.substring(Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\')) + 1);
         s = s.replaceAll("[\\p{Cntrl}\\u202A-\\u202E\\u2066-\\u2069<>:\"|?*]", "_").trim().replaceAll("^\\.+|[. ]+$", "");
         if (s.length() > 120) {

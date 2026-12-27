@@ -103,9 +103,45 @@ test('una página web en lugar del archivo no se guarda como archivo', async t =
   await until(settled(d));
   assert.equal(d.errorCode, 'page');
   assert.match(d.error, /página web/);
-  const p = m.add({ url: s.url + '/login' }); // una página pedida como tal sí
+  const w = m.add({ url: s.url + '/login' }); // el enlace es una página y no lo parece
+  await until(settled(w));
+  assert.equal(w.errorCode, 'page');
+  assert.match(w.error, /lleva a una página web/);
+  assert.ok(!w.path && !w.retryAt);
+  for (const o of [{ url: s.url + '/login', name: 'entrada.html' }, { url: s.url + '/guia.html' }]) { // pedida como tal sí
+    const p = m.add(o);
+    await until(settled(p));
+    assert.equal(p.state, 'done', p.error);
+  }
+});
+/** Servidor que escribe la respuesta tal cual, sin pasar por el módulo http. */
+async function raw(t, reply) {
+  const c = { n: 0 }, s = net.createServer(a => { a.on('error', () => {}); a.once('data', q => { c.n++; a.end(reply(q.toString('latin1'))); }); });
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  t.after(() => s.close());
+  return Object.assign(c, { url: `http://127.0.0.1:${s.address().port}` });
+}
+test('una cabecera mal terminada se lee igual que en el navegador', async t => {
+  const { m } = await manager(t);
+  const file = await raw(t, q => {
+    const r = /Range: bytes=(\d+)-(\d*)/i.exec(q), a = +r[1], b = r[2] ? +r[2] : data.length - 1;
+    return Buffer.concat([Buffer.from(`HTTP/1.1 206 Partial Content\r\nX-Rota: 1\nETag: "v1"\r\nContent-Range: bytes ${a}-${b}/${data.length}\r\nContent-Length: ${b - a + 1}\r\n\r\n`), data.subarray(a, b + 1)]);
+  });
+  const d = m.add({ url: file.url + '/a.zip' });
+  await until(settled(d)); good(d);
+  const web = await raw(t, () => 'HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Rota: 1\nContent-Length: 2\r\n\r\nhi');
+  const p = m.add({ url: web.url + '/t/5wi3' });
   await until(settled(p));
-  assert.equal(p.state, 'done', p.error);
+  assert.equal(p.errorCode, 'page');
+  assert.equal(web.n, 2);
+});
+test('una respuesta ilegible no se confunde con un corte ni se reintenta', async t => {
+  const { m } = await manager(t), s = await raw(t, () => 'esto no es HTTP\r\n\r\n');
+  const d = m.add({ url: s.url + '/a.zip' });
+  await until(settled(d));
+  assert.equal(d.errorCode, 'reply');
+  assert.match(d.error, /no puede leer/);
+  assert.equal(s.n, 2);
 });
 test('reanudar con el enlace caducado avisa y conserva lo descargado', async t => {
   const srv = await server(t, { rate: () => 2e5 }), { m } = await manager(t);

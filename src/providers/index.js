@@ -25,6 +25,19 @@ export class Providers {
     this.#busy = false;
   }
 
+  /** Búsqueda de archivos con JDownloader; null si no está conectado. */
+  async find(url, signal) {
+    if (!this.settings.providers.jdownloader.enabled) return null;
+    await this.refresh();
+    return this.state.jdownloader.online ? jdownloader.find(this.settings.providers.jdownloader, url, { signal }) : null;
+  }
+  /** Baja los elegidos y quita del capturador los demás. */
+  async settle(take, drop) {
+    const cfg = this.settings.providers.jdownloader;
+    await jdownloader.drop(cfg, drop);
+    if (take.length) { await jdownloader.take(cfg, take); await this.refresh(); }
+  }
+
   close() { for (const p of Object.values(impl)) p.stop?.(); }
 
   async act(id, action, arg) {

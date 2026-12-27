@@ -6,17 +6,19 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isExtension, Manager } from './manager.js';
+import { ModuleError, refused } from './modules.js';
 import { Providers } from './providers/index.js';
 import { probe, via } from './net.js';
 import { Updater } from './update.js';
 import { Remote } from './remote.js';
 import { report, watch } from './report.js';
 import { crawl } from './crawl.js';
+import { canWatch, watchClipboard } from './clipboard.js';
 import { isVideo } from './manifest.js';
 import { lookVideo, videoName } from './video.js';
-import { categoryOf, isHttp, isLink, isMagnet, nameFromHeaders, nameFromUrl, parseUrls } from './util.js';
+import { categoryOf, isHttp, isLink, isMagnet, nameFromHeaders, nameFromUrl, parseUrls, safeName } from './util.js';
 
-export const VERSION = '0.11.0';
+export const VERSION = '0.12.0';
 export const PORT = Number(process.env.ADM_PORT) || 17890;
 // La carpeta y el identificador de /api/ping conservan el nombre anterior: así siguen valiendo los datos guardados.
 export const DATA = process.env.ADM_DATA || (process.platform === 'win32'
@@ -29,7 +31,7 @@ const EXTENSION_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '.
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/i18n.js': ['i18n.js', 'text/javascript'], '/iconos.js': ['iconos.js', 'text/javascript'], '/qr.js': ['qr.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/icon.svg': ['icon.svg', 'image/svg+xml'] };
 
-export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updates = {}, remote: remoteOptions = {}, autoCheck = false } = {}) {
+export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updates = {}, remote: remoteOptions = {}, autoCheck = false, modules = {}, clipboard = { ready: canWatch, watch: watchClipboard } } = {}) {
   fs.mkdirSync(data, { recursive: true });
   const tokenFile = path.join(data, 'token');
   if (!fs.existsSync(tokenFile)) fs.writeFileSync(tokenFile, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
@@ -40,15 +42,17 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
   await new Promise((ok, no) => { server.once('error', no); server.listen(port, '127.0.0.1', ok); });
   port = server.address().port;
 
-  const mgr = new Manager(data);
+  const mgr = new Manager(data, undefined, modules);
   const providers = new Providers(mgr.settings);
   const updater = new Updater({ version: VERSION, dir: data, settings: mgr.settings, ...updates });
   const remote = new Remote({ mgr, providers, api, ...remoteOptions });
   const clients = new Set();
   let pairing = null; // extensión que pide conectarse y espera el permiso del usuario
   let grabbing = null;
+  let offered = new Set(); // archivos que esperan en el capturador de JDownloader a que el usuario elija
   let linked = false; // ¿ha hablado ya la extensión en esta sesión?
-  let inbox = []; // enlaces enviados por la extensión, a la espera de que el usuario elija
+  let inbox = []; // enlaces enviados por la extensión o copiados, a la espera de que el usuario elija
+  let unwatch = null; // captura de lo copiado, si está activada
 
   const rest = () => ({ providers: Object.values(providers.state), settings: mgr.publicSettings(), inbox: inbox.length, pairing, quotaUntil: mgr.quotaUntil ?? null, warning: mgr.warning, linked, extensionDir: EXTENSION_DIR, grabbing: grabbing?.progress ?? null, version: VERSION, update: updater.state, remote: remote.state, windows: process.platform === 'win32', sealed: mgr.vault.active, lost: mgr.vault.lost });
   // Cada ventana recibe la foto completa al conectarse y, después, solo lo que cambia.
@@ -67,10 +71,27 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
   const t2 = setInterval(() => { if (clients.size || remote.phones) providers.refresh(); }, 3000);
   remote.start();
 
-  const lookForUpdate = () => { if (mgr.settings.checkUpdates) updater.check().catch(() => {}); }; // sin conexión se reintenta más tarde
+  const lookForUpdate = () => { if (!mgr.settings.checkUpdates) return; updater.check().catch(() => {}); mgr.modules.update().catch(() => {}); }; // sin conexión se reintenta más tarde
   const t3 = autoCheck && setTimeout(lookForUpdate, 15000), t4 = autoCheck && setInterval(lookForUpdate, 6 * 3600e3);
 
+  /** Pone la captura de lo copiado como digan los ajustes. */
+  function watchCopies() {
+    if (!mgr.settings.clipboard) { unwatch?.(); unwatch = null; }
+    else unwatch ??= clipboard.watch(copied);
+  }
+  function copied(text) {
+    const known = new Set([...inbox.map(l => l.url), ...[...mgr.items.values()].map(x => x.d.url)]);
+    const own = u => u.startsWith(remote.page) || hosts.some(h => u.startsWith(`http://${h}/`)); // enlaces que copia el propio Raudal
+    const fresh = parseUrls(text).filter(u => !known.has(u) && !own(u)).map(u => ({ ...item(u), copied: true }));
+    if (!fresh.length) return;
+    inbox = [...inbox, ...fresh].slice(-5000);
+    push();
+  }
+
+  watchCopies();
+
   async function close() {
+    unwatch?.();
     clearInterval(t1); clearInterval(t2); clearTimeout(t3); clearInterval(t4);
     updater.close();
     remote.stop();
@@ -145,6 +166,7 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
     if (root === 'downloads' && !id) {
       let urls = Array.isArray(b.urls) ? b.urls : parseUrls(b.text);
       if (!urls.length) throw new Error('No hay ningún enlace válido');
+      inbox = inbox.filter(l => !l.copied || !urls.includes(l.url)); // ya no hace falta ofrecerlo
       const count = urls.length, magnets = TORRENT.includes(b.target) ? [] : urls.filter(isMagnet);
       if (magnets.length) { // el motor propio no baja torrents: van al gestor conectado que sí puede
         await providers.refresh();
@@ -188,11 +210,17 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
           return reveal(d.state === 'done' ? d.path : d.path + '.part', action === 'folder');
       }
     }
-    if (root === 'settings') { mgr.setSettings(b); return providers.refresh(); }
+    if (root === 'settings') { if (b.clipboard && !mgr.settings.clipboard) await clipboard.ready(); mgr.setSettings(b); watchCopies(); return providers.refresh(); }
     if (root === 'report') return { text: report({ mgr, version: VERSION, providers }) };
-    if (root === 'probe') return look(b.url, {});
+    if (root === 'probe') {
+      const hit = mgr.modules.match(b.url);
+      if (!hit) return look(b.url, {});
+      const folder = { name: hit.module.name, total: null, resumable: false, type: 'text/html', category: 'Otros' };
+      return hit.rule.items ? folder : lookModule(b.url).catch(e => { if (e.folder) return folder; throw e; });
+    }
     if (root === 'grab' && id === 'stop') return grabbing?.ac.abort();
-    if (root === 'grab') return { links: await grab(b) };
+    if (root === 'grab' && id === 'take') return settle(b.ids);
+    if (root === 'grab') return grab(b);
     if (root === 'pair') {
       if (b.allow && pairing && b.origin === pairing) mgr.setSettings({ trusted: [...mgr.settings.trusted, pairing] });
       pairing = null; return;
@@ -231,17 +259,18 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
       if (b.size > 0 && info.total != null && info.total !== b.size) return { accepted: false, reason: 'tamaño distinto' };
       if (mgr.awaiting) {
         const w = mgr.items.get(mgr.awaiting);
-        if (w && (w.d.total == null || w.d.total === info.total)) { await mgr.update(w.d.id, b); return { accepted: true, renewed: true }; }
+        if (w && (w.d.total == null || w.d.total === info.total)) { await mgr.update(w.d.id, { ...b, plain: true }); return { accepted: true, renewed: true }; }
       }
-      const d = mgr.add({ ...b, name: b.name || info.name });
+      const d = mgr.add({ ...b, name: b.name || info.name, plain: true });
       return { accepted: true, id: d.id };
     }
     if (op === 'hello') return { ok: true };
     if (op === 'add') { mgr.add(b); return { accepted: true }; }
     if (op === 'links') {
-      inbox = (b.links ?? []).filter(isHttp).slice(0, 5000).map(item);
+      const links = (b.links ?? []).filter(isHttp).slice(0, 5000).map(item), urls = new Set(links.map(l => l.url));
+      inbox = [...links, ...inbox.filter(l => l.copied && !urls.has(l.url))]; // lo anterior de la extensión se sustituye; lo copiado se conserva
       push();
-      return { accepted: true, count: inbox.length, watching: clients.size > 0 };
+      return { accepted: true, count: links.length, watching: clients.size > 0 };
     }
     throw new Error('Operación desconocida');
   }
@@ -250,16 +279,68 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
     if (grabbing) throw new Error('Ya hay una búsqueda de enlaces en marcha');
     const ac = new AbortController(), job = grabbing = { ac, progress: { pages: 0, links: 0 } };
     try {
-      const links = await crawl(url, { depth: Math.min(5, Math.max(0, +depth || 0)), maxPages: Math.min(2000, Math.max(1, +maxPages || 200)), below: !!below,
-        net: via(mgr.settings), signal: ac.signal, progress: job.progress });
-      return links.map(item);
+      await settle([]).catch(() => {}); // lo que quedó sin elegir de una búsqueda anterior
+      const hit = mgr.modules.match(url);
+      if (hit?.folder && !+depth) {
+        const links = await mgr.modules.list(url, { signal: ac.signal, progress: job.progress });
+        if (links.length) return { links: links.map(l => ({ ...item(l.url), ...(l.name && named(l.name, hit.module)) })) };
+      }
+      let links = [], failure;
+      try {
+        if (hit?.folder && !+depth) links = [];
+        else if (hit && !+depth) { await lookModule(url, ac.signal); return { links: [item(url)] }; }
+        else links = (await search()).map(item);
+      } catch (e) { failure = e; }
+      if (ac.signal.aborted || (!hit && links.some(l => !['Otros', 'Imágenes'].includes(l.category)))) { if (failure) throw failure; return { links }; }
+      // Raudal no encuentra nada que parezca un archivo: lo intenta JDownloader, si está conectado.
+      job.progress.jd = true;
+      const more = await providers.find(url, ac.signal).catch(e => { if (ac.signal.aborted) return []; throw e; });
+      if (more?.length) {
+        offered = new Set(more.map(l => l.jd));
+        return { links: more.map(l => ({ ...l, category: categoryOf(l.name) })), by: 'jdownloader' };
+      }
+      if (failure) throw failure;
+      return { links, by: more ? 'none' : 'off' };
     } finally { grabbing = null; }
+
+    function search() {
+      return crawl(url, { depth: Math.min(5, Math.max(0, +depth || 0)), maxPages: Math.min(2000, Math.max(1, +maxPages || 200)), below: !!below,
+        net: via(mgr.settings), signal: ac.signal, progress: job.progress });
+    }
+  }
+
+  /** Lo que hay detrás de un enlace de un módulo; falla si el sitio no entrega el archivo. */
+  async function lookModule(url, signal = AbortSignal.timeout(20000)) {
+    const t = await mgr.modules.resolve(url, { 'User-Agent': 'Raudal' }, signal), info = await look(t.url, t.headers);
+    if (/^(text\/html|application\/xhtml)/i.test(info.type ?? '') && !/\.html?$/i.test(info.name)) throw new ModuleError(refused(t.module));
+    if (t.name) { info.name = safeName(t.name); info.category = categoryOf(info.name); }
+    return info;
+  }
+
+  /** Solo toca lo que Raudal puso en el capturador, nunca lo que ya tenía el usuario. */
+  async function settle(ids) {
+    const take = (ids ?? []).map(String).filter(x => offered.has(x)), drop = [...offered].filter(x => !take.includes(x));
+    if (!offered.size) return;
+    offered = new Set();
+    await providers.settle(take, drop);
+  }
+
+  const named = (name, module) => ({ name, category: categoryOf(name) === 'Otros' ? module.name : categoryOf(name) });
+  function item(url) {
+    const hit = isHttp(url) && mgr.modules.match(url);
+    return hit ? { url, ...named(hit.name || nameFromUrl(url), hit.module) } : plainItem(url);
   }
 
   return { server, port, token, mgr, providers, remote, close };
 }
 
-const item = url => { const name = nameFromUrl(url); return { url, name, category: isVideo(url) ? 'Video' : categoryOf(name) }; };
+function plainItem(url) {
+  if (isMagnet(url)) return { url, name: new URLSearchParams(url.slice(8)).get('dn') || 'Magnet', category: 'Magnet' };
+  let name = nameFromUrl(url);
+  // descarga.php?archivo=manual.pdf: el nombre está en los parámetros.
+  if (categoryOf(name) === 'Otros') name = [...new URL(url).searchParams.values()].map(v => v.split(/[\\/]/).pop()).find(v => categoryOf(v) !== 'Otros') ?? name;
+  return { url, name, category: isVideo(url) ? 'Video' : categoryOf(name) };
+}
 const line = v => String(v ?? '').replace(/[\r\n]/g, '');
 
 async function body(req) {

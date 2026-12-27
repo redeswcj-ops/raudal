@@ -17,6 +17,9 @@ export class HttpError extends Error {
 /** Fallo de la red, no del archivo: merece otro intento. */
 export class LostError extends Error { code = 'lost'; }
 
+/** Respuesta mal formada: repetirla no la arregla. */
+class BadReply extends Error { code = 'reply'; constructor() { super('El servidor envió una respuesta que Raudal no puede leer. Abre el enlace en el navegador.'); } }
+
 const NETWORK = /^(lost|ENOTFOUND|EAI_AGAIN|ENETUNREACH|ENETDOWN|ENETRESET|EHOSTUNREACH|EHOSTDOWN|EADDRNOTAVAIL|ETIMEDOUT|ECONN\w+|EPIPE|EPROTO|HPE_\w+|Z_\w+|ERR_STREAM_PREMATURE_CLOSE)$/;
 export const isNetwork = e => NETWORK.test(e.code ?? '');
 /** ¿Puede arreglarse solo con esperar? */
@@ -41,8 +44,19 @@ export const loginFor = (url, logins = []) => {
   return logins.find(l => l.host === u.host.toLowerCase()) ?? logins.find(l => l.host === u.hostname.toLowerCase());
 };
 
+/** Añade a la petición las cookies que da el servidor al redirigir, como hace un navegador (SharePoint las exige). */
+function keepCookies(h, set) {
+  if (!set?.length) return h;
+  const old = Object.keys(h).find(k => /^cookie$/i.test(k)), { [old]: sent = '', ...rest } = h, jar = new Map();
+  for (const c of [...sent.split(';'), ...set.map(s => s.split(';')[0])]) {
+    const i = c.indexOf('=');
+    if (i > 0) jar.set(c.slice(0, i).trim(), c.slice(i + 1).trim());
+  }
+  return { ...rest, Cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; ') };
+}
+
 /** GET con redirecciones. Cookie/Authorization no viajan a otro origen. */
-export async function open(url, { headers = {}, signal, proxy, logins, timeout = 30000 } = {}) {
+export async function open(url, { headers = {}, signal, proxy, logins, timeout = 30000, body } = {}) {
   if (isFtp(url)) {
     const m = /bytes=(\d+)-(\d+)/.exec(headers.Range ?? '');
     return { res: ftpOpen(url, { range: m && [+m[1], +m[2]], login: loginFor(url, logins), signal, proxy }), url, headers };
@@ -51,11 +65,12 @@ export async function open(url, { headers = {}, signal, proxy, logins, timeout =
   for (let i = 0; i <= 10; i++) {
     const u = new URL(url);
     if (!/^https?:$/.test(u.protocol)) throw new Error('Solo se admiten enlaces HTTP, HTTPS y FTP');
-    const res = await request(u, h, signal, proxy, timeout, loginFor(u, logins));
+    const res = body && !i ? await once(u, h, signal, proxy, timeout, undefined, body) : await request(u, h, signal, proxy, timeout, loginFor(u, logins));
     if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
       const next = new URL(res.headers.location, u);
       res.destroy();
-      if (next.origin !== u.origin) {
+      if (next.origin === u.origin) h = keepCookies(h, res.headers['set-cookie']);
+      else {
         h = Object.fromEntries(Object.entries(h).filter(([k]) => !/^(cookie|authorization)$/i.test(k)));
       }
       url = next.href;
@@ -100,15 +115,28 @@ async function request(u, h, signal, proxy, timeout, login) {
   } catch (e) { agent.destroy(); throw e; }
 }
 
-function once(u, headers, signal, proxy, timeout, agent = agentFor(u.protocol, proxy)) {
+async function once(u, headers, signal, proxy, timeout, agent, body) {
+  try { return await send(u, headers, signal, proxy, timeout, agent ?? agentFor(u.protocol, proxy), false, body); }
+  catch (e) {
+    if (agent || !malformed(e)) throw e;
+    // Hay servidores con cabeceras mal terminadas que los navegadores aceptan. Se leen con tolerancia, en una conexión que no se reutiliza.
+    const own = newAgent(u.protocol, proxy, { keepAlive: false });
+    try { return await send(u, headers, signal, proxy, timeout, own, true, body); }
+    catch (x) { throw malformed(x) ? new BadReply() : x; }
+  }
+}
+/** Un corte a media cabecera también da un error HPE, pero ese sí es de la red. */
+const malformed = e => /^HPE_(?!INVALID_EOF_STATE)/.test(e.code ?? '');
+
+function send(u, headers, signal, proxy, timeout, agent, insecureHTTPParser = false, body) {
   return new Promise((resolve, reject) => {
     const req = (u.protocol === 'https:' ? https : http).request(u, {
-      headers, signal, agent,
+      headers, signal, agent, insecureHTTPParser, method: body ? 'POST' : 'GET',
     });
     const t = setTimeout(() => req.destroy(new LostError('El servidor no responde. Comprueba tu conexión a Internet o inténtalo más tarde.')), timeout);
     req.on('response', res => { clearTimeout(t); res.on('error', () => {}); resolve(res); });
     req.on('error', e => { clearTimeout(t); reject(e); });
-    req.end();
+    req.end(body);
   });
 }
 

@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { call, ProviderError } from './http.js';
 
 // API local de JDownloader 2 (Ajustes avanzados → RemoteAPI: Deprecated Api). Sin pasar por my.jdownloader.org.
@@ -31,4 +32,33 @@ export const jdownloader = {
   },
   remove: (cfg, id) => api(cfg, 'downloadsV2/removeLinks', [uuid(id)], []),
   add: (cfg, url) => api(cfg, 'linkgrabberv2/addLinks', { links: url, autostart: true }),
+
+  /** Archivos que JDownloader encuentra en una página. Los deja en su capturador, sin empezar, hasta que se use take o drop. */
+  async find(cfg, url, { signal, waitMs = 60000 } = {}) {
+    const { id } = await api(cfg, 'linkgrabberv2/addLinks', { links: url, autostart: false, deepDecrypt: true, assignJobID: true }) ?? {};
+    if (!id) throw new ProviderError('JDownloader rechazó la orden');
+    const until = Date.now() + waitMs;
+    const query = () => api(cfg, 'linkgrabberv2/queryLinks', { jobUUIDs: [id], url: true, host: true, bytesTotal: true, availability: true, maxResults: -1, startAt: 0 });
+    const stop = async () => { await api(cfg, 'linkgrabberv2/abort', id); await sleep(500); }; // lo que tenía a medias aún tarda un instante en aparecer
+    try {
+      let quiet = 0;
+      while (quiet < 2 && Date.now() < until) {
+        await sleep(500, undefined, { signal });
+        const job = (await api(cfg, 'linkgrabberv2/queryLinkCrawlerJobs', { jobIds: [id], collectorInfo: true }))?.[0];
+        quiet = job?.crawling || job?.checking ? 0 : quiet + 1; // entre buscar y comprobar hay un instante en que parece parado
+      }
+      if (quiet < 2) await stop();
+    } catch (e) {
+      await stop().then(query).then(l => this.drop(cfg, (l ?? []).map(x => String(x.uuid)))).catch(() => {});
+      throw e;
+    }
+    const all = await query() ?? [], gone = all.filter(l => l.availability === 'OFFLINE');
+    if (gone.length) await this.drop(cfg, gone.map(l => String(l.uuid)));
+    return all.filter(l => !gone.includes(l)).map(l => ({ jd: String(l.uuid), url: l.url ?? '', name: l.name, total: l.bytesTotal > 0 ? l.bytesTotal : null }));
+  },
+  async take(cfg, ids) {
+    await api(cfg, 'linkgrabberv2/moveToDownloadlist', ids.map(uuid), []);
+    await api(cfg, 'downloadcontroller/start');
+  },
+  async drop(cfg, ids) { if (ids.length) await api(cfg, 'linkgrabberv2/removeLinks', ids.map(uuid), []); },
 };
