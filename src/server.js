@@ -18,7 +18,7 @@ import { isVideo } from './manifest.js';
 import { lookVideo, videoName } from './video.js';
 import { categoryOf, isHttp, isLink, isMagnet, nameFromHeaders, nameFromUrl, parseUrls, safeName } from './util.js';
 
-export const VERSION = '0.14.0';
+export const VERSION = '0.14.1';
 export const PORT = Number(process.env.ADM_PORT) || 17890;
 // La carpeta y el identificador de /api/ping conservan el nombre anterior: así siguen valiendo los datos guardados.
 export const DATA = process.env.ADM_DATA || (process.platform === 'win32'

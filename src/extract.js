@@ -30,7 +30,19 @@ export const canExtract = name => KIND.test(name ?? '') && (partOf(name)?.n ?? 1
 /** Carpeta provisional junto al archivo: la definitiva solo aparece cuando todo ha salido bien. */
 export const tempFor = file => path.join(path.dirname(file), '.raudal-' + crypto.randomBytes(6).toString('hex'));
 export async function dropTemp(tmp) {
-  if (tmp && TEMP.test(path.basename(tmp))) await fs.promises.rm(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+  if (!tmp || !TEMP.test(path.basename(tmp))) return;
+  const rm = () => fs.promises.rm(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  await rm().catch(async () => { await unlock(tmp).catch(() => {}); await rm().catch(() => {}); });
+}
+/** Fuera de Windows, tar y otros copian los permisos del original: el dueño podría quedarse sin acceso a una carpeta. */
+async function allow(p, bits) {
+  const { mode } = await fs.promises.lstat(p);
+  if ((mode & bits) !== bits || mode & 0o7000) await fs.promises.chmod(p, (mode & 0o777) | bits);
+}
+async function unlock(dir) {
+  if (WIN) return;
+  await allow(dir, 0o700);
+  for (const e of await fs.promises.readdir(dir, { withFileTypes: true })) if (e.isDirectory()) await unlock(path.join(dir, e.name));
 }
 
 /**
@@ -92,6 +104,7 @@ async function publish(tmp, dir, base) {
 async function check(job) {
   const root = await fs.promises.realpath(job.tmp), inside = p => p === root || p.startsWith(root + path.sep);
   let files = 0;
+  await unlock(job.tmp);
   const walk = async dir => {
     for (const e of await fs.promises.readdir(dir, { withFileTypes: true })) {
       const p = path.join(dir, e.name);
@@ -101,6 +114,7 @@ async function check(job) {
       } else if (e.isDirectory()) await walk(p);
       else {
         files++;
+        if (!WIN && e.isFile()) await allow(p, 0o600);
         if (WIN) await fs.promises.writeFile(p + ':Zone.Identifier', '[ZoneTransfer]\r\nZoneId=3\r\n').catch(() => {});
       }
       job.signal.throwIfAborted();
