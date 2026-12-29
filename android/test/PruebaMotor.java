@@ -43,6 +43,23 @@ public final class PruebaMotor {
     static Motor motor(Motor.Estado e, int n, File f) { return new Motor(e, n, x -> new RandomAccessFile(f, "rw").getChannel()); }
     static void completo(File f) throws IOException { cierto(Arrays.equals(Files.readAllBytes(f.toPath()), DATOS), "el contenido no coincide"); }
 
+    static byte[] zip(String[] nombres, byte[]... datos) throws IOException {
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(o)) {
+            for (int i = 0; i < nombres.length; i++) { z.putNextEntry(new java.util.zip.ZipEntry(nombres[i])); z.write(datos[i]); z.closeEntry(); }
+        }
+        return o.toByteArray();
+    }
+    static String abrir(byte[] b) throws IOException {
+        File f = nuevo();
+        Files.write(f.toPath(), b);
+        java.util.List<String> l = new java.util.ArrayList<>();
+        try (java.nio.channels.FileChannel c = java.nio.channels.FileChannel.open(f.toPath())) {
+            new Comprimido(c).sacar(r -> { l.add(r); return new java.io.ByteArrayOutputStream(); }, n -> { }, () -> false);
+            return l.toString();
+        } catch (Comprimido.Fallo x) { return x.tipo.name(); }
+    }
+
     public static void main(String[] a) throws Exception {
         new Random(1).nextBytes(DATOS);
         HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 50);
@@ -271,6 +288,39 @@ public final class PruebaMotor {
             igual(Motor.nombre("attachment; filename=x; filename*=UTF-8''a%C3%B1o.pdf", u), "año.pdf");
             igual(Motor.nombre("attachment; filename=\"..\"", u), "descarga");
             cierto(Motor.nombre("attachment; filename=\"" + "a".repeat(300) + ".zip\"", u).length() == 120, "largo");
+        });
+        caso("abre un ZIP con carpetas y acentos", () -> {
+            File f = nuevo();
+            Files.write(f.toPath(), zip(new String[] { "juego/uno.bin", "juego/ñ/日本.txt", "juego/vacío" }, DATOS, "hola".getBytes(), new byte[0]));
+            java.util.Map<String, java.io.ByteArrayOutputStream> m = new java.util.TreeMap<>();
+            int[] fin = { 0 };
+            try (java.nio.channels.FileChannel c = java.nio.channels.FileChannel.open(f.toPath())) {
+                Comprimido z = new Comprimido(c);
+                igual(z.carpetaComun(), "juego");
+                cierto(z.sacar(r -> { java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); m.put(r, o); return o; }, n -> fin[0] = n, () -> false), "cancelado");
+                cierto(!z.sacar(r -> new java.io.ByteArrayOutputStream(), n -> { }, () -> true), "no se canceló");
+            }
+            igual(m.keySet().toString(), "[uno.bin, vacío, ñ/日本.txt]");
+            cierto(Arrays.equals(m.get("uno.bin").toByteArray(), DATOS), "contenido");
+            igual(m.get("ñ/日本.txt").toString("UTF-8"), "hola");
+            igual(fin[0], 100);
+        });
+        caso("rechaza un ZIP dañado, con contraseña o peligroso", () -> {
+            byte[] b = zip(new String[] { "a.bin" }, DATOS);
+            igual(abrir(Arrays.copyOf(b, 5000)), "DANADO");
+            igual(abrir(new byte[0]), "DANADO");
+            byte[] mal = b.clone(); mal[600000] ^= 1;
+            igual(abrir(mal), "DANADO");
+            int i = b.length - 22 - 46 - 5; // la entrada del índice
+            byte[] clave = b.clone(); clave[i + 8] |= 1;
+            igual(abrir(clave), "CLAVE");
+            byte[] otro = b.clone(); otro[i + 10] = 14;
+            igual(abrir(otro), "FORMATO");
+            byte[] miente = b.clone(); miente[i + 26] = 1;
+            igual(abrir(miente), "DANADO");
+            igual(abrir(zip(new String[] { "a", "../fuera" }, DATOS, DATOS)), "PELIGRO");
+            igual(abrir(zip(new String[] { "a\\..\\..\\fuera" }, DATOS)), "PELIGRO");
+            igual(abrir(zip(new String[] { "/abs/C:x.", "b" }, DATOS, DATOS)), "[abs/C_x, b]");
         });
         System.out.println(fallos == 0 ? "Todo correcto" : fallos + " fallos");
         System.exit(fallos == 0 ? 0 : 1);

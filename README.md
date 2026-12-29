@@ -64,6 +64,16 @@ Raudal no se salta contraseñas, comprobaciones CAPTCHA, pagos ni límites de de
 
 Las reglas de cada sitio están en `src/modulos.json` y se actualizan sin instalar otra versión. Raudal las trae de raudal.wicer.app y solo acepta las que llevan su firma. `node scripts/modulos.mjs comprobar` prueba cada una con un archivo público (los de transfer.it caducan: añade un enlace al final de la orden) y `node scripts/modulos.mjs firmar` prepara las nuevas para publicarlas.
 
+## Descomprimir al terminar
+
+Cuando termina de bajar un archivo comprimido, Raudal pregunta si lo descomprimes. En Ajustes puedes elegir que lo haga solo o que no pregunte, y si después se borra el archivo original (por defecto se conserva). En la lista también queda el botón «Descomprimir».
+
+- **ZIP, GZ y TAR** se abren sin instalar nada. Los demás **TAR** comprimidos usan el `tar` del sistema.
+- **RAR y 7Z:** Raudal usa 7-Zip (25.01 o posterior) o WinRAR (7.13 o posterior), si los tienes. Sin ellos prueba con el `tar` de Windows, que abre muchos, pero no los RAR en varias partes. En Linux usa `7zz`, `unrar` o `bsdtar`.
+- **Android:** solo ZIP, en una carpeta nueva dentro de Descargas/Raudal.
+
+Los archivos salen junto al comprimido, sin escribir encima de nada. Si está dañado, no cabe o contiene rutas que se salen de su carpeta, no deja nada a medias. Los que tienen contraseña se abren con otro programa.
+
 ## Mando a distancia
 
 Con el ordenador encendido y Raudal abierto, el móvil puede ver las descargas, añadir enlaces, pausar, reanudar y quitar. No hay que instalar nada en el teléfono.

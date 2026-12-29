@@ -24,6 +24,17 @@ const EN = {
   'El servidor no permite reanudar: empezará de nuevo': 'The server cannot resume: it will start over', 'En espera por la cuota de descarga': 'Waiting for the download quota',
   'Cola «{0}», de {1} a {2}': 'Queue “{0}”, {1} to {2}', 'Cola «{0}», con el horario desactivado': 'Queue “{0}”, schedule turned off', 'Cola «{0}»': 'Queue “{0}”', 'Programada': 'Scheduled',
   // Acciones
+  'En espera para descomprimir': 'Waiting to extract', 'Descomprimiendo': 'Extracting', 'No se pudo descomprimir: {0}': 'Could not extract: {0}', 'descomprimido en «{0}»': 'extracted to “{0}”', 'Descomprimido: {0}': 'Extracted: {0}',
+  'Ver archivos': 'Show files', 'Descomprimir': 'Extract', 'Descomprimir todos': 'Extract all', 'Ahora no': 'Not now',
+  '{0} archivos comprimidos ya están descargados. ¿Descomprimirlos?': '{0} archives have finished downloading. Extract them?', '«{0}» ya está descargado. ¿Descomprimirlo?': '“{0}” has finished downloading. Extract it?',
+  'Al terminar de bajar un archivo comprimido': 'When an archive finishes downloading', 'Preguntar si se descomprime': 'Ask whether to extract it', 'Descomprimirlo solo': 'Extract it automatically', 'No hacer nada': 'Do nothing',
+  'ZIP, TAR y GZ se abren sin instalar nada. Para RAR y 7z se usa WinRAR, 7-Zip o el propio sistema.': 'ZIP, TAR and GZ open without installing anything. RAR and 7z use WinRAR, 7-Zip or the system itself.',
+  'Borrar el archivo comprimido después de descomprimirlo': 'Delete the archive after extracting it',
+  'El archivo comprimido está dañado o incompleto': 'The archive is damaged or incomplete', 'El archivo pide una contraseña: ábrelo con 7-Zip o WinRAR': 'The archive needs a password: open it with 7-Zip or WinRAR',
+  'El archivo ya no está en su carpeta': 'The file is no longer in its folder', 'El archivo comprimido contiene rutas peligrosas y no se ha abierto': 'The archive contains unsafe paths and was not opened',
+  'Para abrir este formato hace falta 7-Zip 25.01 o posterior: instálalo y vuelve a intentarlo': 'This format needs 7-Zip 25.01 or later: install it and try again', 'El archivo está dañado o hace falta 7-Zip 25.01 o posterior para abrirlo': 'The file is damaged, or 7-Zip 25.01 or later is needed to open it',
+  'No hay espacio suficiente en el disco para descomprimirlo': 'There is not enough disk space to extract it',
+  'Falta alguna parte de este archivo comprimido': 'A part of this archive is missing', 'Ese archivo no se puede descomprimir': 'That file cannot be extracted', 'Los archivos ya no están ahí. Puedes descomprimirlo otra vez.': 'The files are no longer there. You can extract the archive again.',
   'Reanudar': 'Resume', 'Pausar': 'Pause', 'Quitar': 'Remove', 'Abrir': 'Open', 'Carpeta': 'Folder', 'Reiniciar': 'Restart', 'Reintentar': 'Retry', 'Renovar enlace': 'Renew link', 'Cancelar': 'Cancel', 'Descargar': 'Download',
   '¿Quitar «{0}» de la lista? El archivo no se borra.': 'Remove “{0}” from the list? The file is not deleted.',
   // Añadir

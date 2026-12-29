@@ -19,7 +19,7 @@ const archivos = (d, ext) => fs.readdirSync(d, { recursive: true }).filter((f) =
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'raudal-apk-'));
 try {
   if (process.argv.includes('--pruebas')) {
-    correr(java('javac'), '-encoding', 'UTF-8', '--release', '11', '-d', tmp, ...['Modulos', 'Motor', 'Novedad', 'Pagina'].map((n) => path.join(aqui, `src/app/raudal/android/${n}.java`)), path.join(aqui, 'test/PruebaMotor.java'));
+    correr(java('javac'), '-encoding', 'UTF-8', '--release', '11', '-d', tmp, ...['Comprimido', 'Modulos', 'Motor', 'Novedad', 'Pagina'].map((n) => path.join(aqui, `src/app/raudal/android/${n}.java`)), path.join(aqui, 'test/PruebaMotor.java'));
     correr(java('java'), '-Dstdout.encoding=UTF-8', '-cp', tmp, 'app.raudal.android.PruebaMotor', path.join(aqui, '../src/modulos.json'), path.join(aqui, '../web/public/modulos.json'), ...(process.argv.includes('--red') ? ['--red', ...process.argv.filter(x => /^https?:/.test(x))] : []));
   } else {
     if (!ANDROID_HOME) throw new Error('Falta ANDROID_HOME');

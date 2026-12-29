@@ -16,6 +16,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.os.ParcelFileDescriptor;
+import android.os.StatFs;
 import android.provider.MediaStore;
 import android.util.AtomicFile;
 import android.util.Log;
@@ -41,6 +42,8 @@ import org.json.JSONObject;
 /** La lista de descargas. Todos los cambios pasan por el hilo "orden". */
 final class Gestor {
     enum Fase { COLA, BAJANDO, PAUSADA, ERROR, LISTA }
+    enum Zip { NADA, OFRECER, ESPERA, ABRIENDO, HECHO, ERROR }
+    static final int PREGUNTAR = 0, SIEMPRE = 1, NUNCA = 2;
 
     static final class Descarga {
         int id;
@@ -54,6 +57,13 @@ final class Gestor {
         volatile boolean quitada;
         long antes, cuando;
         int reintentos;
+        // Descompresión de un ZIP ya descargado
+        volatile Zip zip = Zip.NADA;
+        volatile int avance;
+        volatile Comprimido.Fallo.Tipo fallo;
+        volatile String carpeta = "", unico = "";
+        volatile boolean parar, borrado;
+        boolean esZip() { return fase == Fase.LISTA && Comprimido.es(estado.nombre); }
     }
 
     private static Gestor unico;
@@ -114,6 +124,8 @@ final class Gestor {
         }, "novedad").start();
     }
 
+    int descomprimir() { return ajustes.getInt("descomprimir", PREGUNTAR); }
+    boolean borraZip() { return ajustes.getBoolean("borrarZip", false); }
     boolean capturaCopiado() { return ajustes.getBoolean("copiado", false); }
     /** true la primera vez que se ve algo copiado; así cada enlace se ofrece una sola vez. */
     boolean copiadoNuevo(long cuando) {
@@ -122,8 +134,9 @@ final class Gestor {
         return true;
     }
 
-    void ajustar(int conexiones, int simultaneas, boolean soloWifi, boolean novedades, boolean copiado) {
-        ajustes.edit().putInt("conexiones", conexiones).putInt("simultaneas", simultaneas).putBoolean("soloWifi", soloWifi).putBoolean("novedades", novedades).putBoolean("copiado", copiado).apply();
+    void ajustar(int conexiones, int simultaneas, boolean soloWifi, boolean novedades, boolean copiado, int descomprimir, boolean borrarZip) {
+        ajustes.edit().putInt("conexiones", conexiones).putInt("simultaneas", simultaneas).putBoolean("soloWifi", soloWifi).putBoolean("novedades", novedades).putBoolean("copiado", copiado)
+            .putInt("descomprimir", descomprimir).putBoolean("borrarZip", borrarZip).apply();
         if (Modulos.uso != null) Modulos.uso.seActualiza = novedades;
         orden.execute(this::planificar);
     }
@@ -132,9 +145,12 @@ final class Gestor {
 
     int pendientes() {
         int n = 0;
-        for (Descarga d : lista()) if (d.fase == Fase.COLA || d.fase == Fase.BAJANDO) n++;
+        for (Descarga d : lista()) if (d.fase == Fase.COLA || d.fase == Fase.BAJANDO || enZip(d)) n++;
         return n;
     }
+
+    private static boolean enZip(Descarga d) { return d.zip == Zip.ESPERA || d.zip == Zip.ABRIENDO; }
+    boolean abriendo() { for (Descarga d : lista()) if (enZip(d)) return true; return false; }
 
     boolean hayRed() {
         Network r = redes.getActiveNetwork();
@@ -179,11 +195,11 @@ final class Gestor {
     }
 
     void quitar(Descarga d) {
-        d.quitada = true;
+        d.quitada = d.parar = true;
         synchronized (lista) { lista.remove(d); }
         orden.execute(() -> {
             if (d.motor != null) d.motor.parar(); // al terminar su hilo borra lo descargado
-            else borrarParcial(d);
+            else if (d.zip != Zip.ABRIENDO) borrarParcial(d);
             guardar();
             planificar();
         });
@@ -215,6 +231,7 @@ final class Gestor {
             Descarga d = todas.get(i);
             if (d.fase == Fase.COLA && d.motor == null && d.cuando <= ahora) { empezar(d); activas++; }
         }
+        siguienteZip(todas);
         Runnable r = alVaciar;
         if (r != null && pendientes() == 0) r.run();
     }
@@ -249,7 +266,8 @@ final class Gestor {
             if (!fin) borrarParcial(d);
         } else if (fin) {
             d.fase = Fase.LISTA;
-            avisar(d, R.string.aviso_fin);
+            if (d.esZip() && descomprimir() != NUNCA) d.zip = descomprimir() == SIEMPRE ? Zip.ESPERA : Zip.OFRECER;
+            if (d.zip != Zip.ESPERA) avisar(d, R.string.aviso_fin);
         } else if (x != null && d.fase == Fase.BAJANDO) {
             Motor.Fallo f = x instanceof Motor.Fallo ? (Motor.Fallo) x : new Motor.Fallo(Motor.Fallo.Tipo.RED, 0, "");
             Log.w("Raudal", "Descarga detenida: " + f.tipo + " " + f.codigo);
@@ -267,6 +285,118 @@ final class Gestor {
         }
         guardar();
         planificar();
+    }
+
+    // --- Descomprimir ---
+
+    /** Con la app a la vista o desde el botón del aviso, así que el servicio puede arrancar. */
+    void descomprimir(Descarga d) {
+        if (!d.esZip() || enZip(d) || d.borrado) return;
+        d.zip = Zip.ESPERA;
+        d.parar = false;
+        ctx.getSystemService(NotificationManager.class).cancel(1000 + d.id);
+        arrancar();
+        orden.execute(() -> { guardar(); planificar(); });
+    }
+    void descomprimir(int id) { for (Descarga d : lista()) if (d.id == id) descomprimir(d); }
+    /** «Ahora no» o cancelar. */
+    void dejarZip(Descarga d) {
+        d.parar = true;
+        orden.execute(() -> { if (d.zip == Zip.OFRECER || d.zip == Zip.ESPERA) d.zip = Zip.NADA; guardar(); planificar(); });
+    }
+
+    private boolean abriendo; // de uno en uno; solo se toca en el hilo "orden"
+    private void siguienteZip(List<Descarga> todas) {
+        for (int i = todas.size() - 1; i >= 0 && !abriendo; i--) {
+            Descarga d = todas.get(i);
+            if (d.zip != Zip.ESPERA) continue;
+            abriendo = true;
+            d.avance = 0;
+            d.zip = Zip.ABRIENDO;
+            new Thread(() -> {
+                Comprimido.Fallo.Tipo f = null;
+                boolean bien = false;
+                try { bien = abrirZip(d); }
+                catch (Comprimido.Fallo x) { f = x.tipo; }
+                catch (IOException | RuntimeException | OutOfMemoryError x) { Log.w("Raudal", "No se pudo descomprimir", x); f = Comprimido.Fallo.Tipo.DISCO; }
+                if (!bien) borrarCarpeta(d);
+                boolean fin = bien;
+                Comprimido.Fallo.Tipo t = f;
+                orden.execute(() -> {
+                    abriendo = false;
+                    d.fallo = t;
+                    d.zip = fin ? Zip.HECHO : t == null ? Zip.NADA : Zip.ERROR;
+                    if (fin && borraZip()) try { d.borrado = ctx.getContentResolver().delete(Uri.parse(d.uri), null, null) == 1; } catch (RuntimeException x) { Log.w("Raudal", "No se pudo borrar", x); }
+                    if (!d.quitada && (fin || t != null)) avisar(d, fin ? R.string.aviso_zip : R.string.aviso_zip_error);
+                    guardar();
+                    planificar();
+                });
+            }, "zip").start();
+        }
+    }
+
+    private static final String RAIZ = Environment.DIRECTORY_DOWNLOADS + "/Raudal/";
+
+    private boolean abrirZip(Descarga d) throws IOException {
+        ContentResolver r = ctx.getContentResolver();
+        List<Uri> hechos = new ArrayList<>();
+        try (ParcelFileDescriptor p = r.openFileDescriptor(Uri.parse(d.uri), "r"); java.io.FileInputStream e = new java.io.FileInputStream(p.getFileDescriptor())) {
+            Comprimido z = new Comprimido(e.getChannel());
+            long libre = new StatFs(Environment.getExternalStorageDirectory().getPath()).getAvailableBytes();
+            if (z.total > libre - (200L << 20)) throw new Comprimido.Fallo(Comprimido.Fallo.Tipo.ESPACIO);
+            String una = z.carpetaComun(), nombre = d.estado.nombre;
+            // Se apunta antes de escribir: si Android cierra la app, al volver se sabe qué borrar.
+            d.carpeta = libre(una != null ? una : nombre.substring(0, nombre.length() - 4));
+            orden.execute(this::guardar);
+            if (!z.sacar(ruta -> {
+                int i = ruta.lastIndexOf('/');
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME, ruta.substring(i + 1));
+                v.put(MediaStore.MediaColumns.MIME_TYPE, tipo(ruta.substring(i + 1)));
+                v.put(MediaStore.MediaColumns.RELATIVE_PATH, RAIZ + d.carpeta + (i < 0 ? "" : "/" + ruta.substring(0, i)));
+                v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                Uri u = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                java.io.OutputStream o = u == null ? null : r.openOutputStream(u);
+                if (o == null) throw new IOException("No se pudo crear el archivo");
+                hechos.add(u);
+                return o;
+            }, n -> d.avance = n, () -> d.parar)) return false;
+        } catch (FileNotFoundException | SecurityException x) { throw new Comprimido.Fallo(Comprimido.Fallo.Tipo.DISCO); }
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+        for (Uri u : hechos) if (r.update(u, v, null, null) != 1) throw new IOException("No se pudo publicar");
+        d.unico = hechos.size() == 1 ? hechos.get(0).toString() : "";
+        return true;
+    }
+
+    private String libre(String nombre) {
+        nombre = nombre.replaceAll("^[. ]+|[. ]+$", "");
+        if (nombre.isEmpty()) nombre = "zip";
+        String n = nombre;
+        for (int i = 1; carpeta(n).exists() || hay(n); i++) n = nombre + " (" + i + ")";
+        return n;
+    }
+    private static File carpeta(String n) { return new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Raudal/" + n); }
+    private static final String DENTRO = MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ? ESCAPE '\\'";
+    private static String[] rutas(String n) { return new String[] { (RAIZ + n).replaceAll("[\\\\%_]", "\\\\$0") + "/%" }; }
+    @SuppressWarnings("deprecation") // lo de Android 11 no existe en el 10
+    private static Uri todo() { return MediaStore.setIncludePending(MediaStore.Downloads.EXTERNAL_CONTENT_URI); }
+    private boolean hay(String n) {
+        try (android.database.Cursor c = ctx.getContentResolver().query(todo(), new String[] { MediaStore.MediaColumns._ID }, DENTRO, rutas(n), null)) { return c != null && c.getCount() > 0; }
+    }
+
+    /** Borra lo que se sacó a medias. La carpeta era nueva, así que no contiene nada de otro. */
+    private void borrarCarpeta(Descarga d) {
+        String n = d.carpeta;
+        d.carpeta = "";
+        if (n.isEmpty()) return;
+        try { ctx.getContentResolver().delete(todo(), DENTRO, rutas(n)); } catch (RuntimeException x) { Log.w("Raudal", "No se pudo borrar", x); }
+        vaciar(carpeta(n));
+    }
+    private static void vaciar(File f) { // delete() no borra una carpeta con algo dentro
+        File[] h = f.listFiles(File::isDirectory);
+        if (h != null) for (File x : h) vaciar(x);
+        f.delete();
     }
 
     private int pulso;
@@ -349,10 +479,13 @@ final class Gestor {
     Notification resumen() {
         long v = 0;
         for (Descarga d : lista()) v += d.velocidad;
-        int n = Math.max(1, pendientes());
+        int n = Math.max(1, pendientes()), abierto = 0;
+        boolean solo = abriendo();
+        String nombre = "";
+        for (Descarga d : lista()) if (d.fase == Fase.COLA || d.fase == Fase.BAJANDO) solo = false; else if (d.zip == Zip.ABRIENDO) { nombre = d.estado.nombre; abierto = d.avance; }
         Notification.Builder b = new Notification.Builder(ctx, "curso").setSmallIcon(R.drawable.aviso).setColor(ctx.getColor(R.color.marca))
-            .setContentTitle(ctx.getResources().getQuantityString(R.plurals.en_curso, n, n))
-            .setContentText(hayRed() ? ctx.getString(R.string.velocidad, Pantalla.tamano(ctx, v)) : ctx.getString(soloWifi() ? R.string.esperando_wifi : R.string.esperando))
+            .setContentTitle(solo ? ctx.getString(R.string.descomprimiendo, abierto) : ctx.getResources().getQuantityString(R.plurals.en_curso, n, n))
+            .setContentText(solo ? nombre : hayRed() ? ctx.getString(R.string.velocidad, Pantalla.tamano(ctx, v)) : ctx.getString(soloWifi() ? R.string.esperando_wifi : R.string.esperando))
             .setContentIntent(abrirApp()).setOngoing(true).setOnlyAlertOnce(true);
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE); // si no, tarda 10 s en verse
         return b.build();
@@ -360,8 +493,11 @@ final class Gestor {
 
     private void avisar(Descarga d, int titulo) {
         String nombre = d.estado.nombre == null ? d.estado.url : d.estado.nombre;
-        ctx.getSystemService(NotificationManager.class).notify(1000 + d.id, new Notification.Builder(ctx, "fin").setSmallIcon(R.drawable.aviso)
-            .setColor(ctx.getColor(R.color.marca)).setContentTitle(ctx.getString(titulo)).setContentText(nombre).setContentIntent(abrirApp()).setAutoCancel(true).build());
+        Notification.Builder b = new Notification.Builder(ctx, "fin").setSmallIcon(R.drawable.aviso)
+            .setColor(ctx.getColor(R.color.marca)).setContentTitle(ctx.getString(titulo)).setContentText(nombre).setContentIntent(abrirApp()).setAutoCancel(true);
+        if (d.zip == Zip.OFRECER) b.addAction(new Notification.Action.Builder(null, ctx.getString(R.string.descomprimir),
+            PendingIntent.getForegroundService(ctx, d.id, new Intent(ctx, Servicio.class).putExtra("descomprimir", d.id), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
+        ctx.getSystemService(NotificationManager.class).notify(1000 + d.id, b.build());
     }
 
     private PendingIntent abrirApp() { return PendingIntent.getActivity(ctx, 0, new Intent(ctx, Pantalla.class), PendingIntent.FLAG_IMMUTABLE); }
@@ -377,7 +513,8 @@ final class Gestor {
                 JSONArray partes = new JSONArray(); // se anota la posición antes de asegurar los datos, nunca al revés
                 for (long[] p : e.copia()) partes.put(new JSONArray().put(p[0]).put(p[1]).put(p[2]));
                 a.put(new JSONObject().put("id", d.id).put("url", e.url).put("origen", e.origen).put("nombre", e.nombre).put("validador", e.validador).put("total", e.total)
-                    .put("rangos", e.rangos).put("partes", partes).put("uri", d.uri).put("fase", d.fase.name()).put("error", d.error).put("codigo", d.codigo));
+                    .put("rangos", e.rangos).put("partes", partes).put("uri", d.uri).put("fase", d.fase.name()).put("error", d.error).put("codigo", d.codigo)
+                    .put("zip", d.zip.name()).put("zipFallo", d.fallo == null ? "" : d.fallo.name()).put("carpeta", d.carpeta).put("unico", d.unico).put("borrado", d.borrado));
                 if (d.motor != null) d.motor.asegurar();
             }
             f = archivo.startWrite();
@@ -414,6 +551,13 @@ final class Gestor {
                 d.codigo = o.getInt("codigo");
                 Fase f = Fase.valueOf(o.getString("fase"));
                 d.fase = f == Fase.BAJANDO ? Fase.COLA : f;
+                d.carpeta = o.optString("carpeta");
+                d.unico = o.optString("unico");
+                d.borrado = o.optBoolean("borrado");
+                String zf = o.optString("zipFallo");
+                if (!zf.isEmpty()) d.fallo = Comprimido.Fallo.Tipo.valueOf(zf);
+                d.zip = Zip.valueOf(o.optString("zip", "NADA"));
+                if (d.zip == Zip.ABRIENDO) { borrarCarpeta(d); d.zip = Zip.ESPERA; }
                 lista.add(d);
             } catch (JSONException | IllegalArgumentException x) { // una entrada dañada no se lleva las demás
                 Log.e("Raudal", "Entrada ilegible en la lista", x);

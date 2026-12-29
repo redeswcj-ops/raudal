@@ -51,7 +51,7 @@ function describe(d, own) {
     case 'joining': return t(d.tool != null ? 'Descargando FFmpeg para unir el vídeo ({0} %)' : 'Uniendo vídeo y audio', d.tool);
     case 'verifying': return t('Comprobando la suma de verificación');
     case 'scanning': return t('Analizando con el antivirus');
-    case 'done': return size(d.total) + (d.verified ? ', ' + t('suma verificada') : '') + (d.scan === 'clean' ? ', ' + t('sin virus') : d.scan === 'failed' ? ', ' + t('el antivirus no pudo analizarlo') : '') + (d.finishedAt ? ', ' + new Date(d.finishedAt).toLocaleString(lang()) : '');
+    case 'done': return unpacked(d) ?? size(d.total) + (d.verified ? ', ' + t('suma verificada') : '') + (d.scan === 'clean' ? ', ' + t('sin virus') : d.scan === 'failed' ? ', ' + t('el antivirus no pudo analizarlo') : '') + (d.finishedAt ? ', ' + new Date(d.finishedAt).toLocaleString(lang()) + (d.unpack?.path ? ', ' + t('descomprimido en «{0}»', d.unpack.path.split(/[\\/]/).pop()) : '') : '');
     case 'error': return t(d.error || d.note || 'Error');
     case 'paused': return t('En pausa') + ', ' + prog + (own && d.done > 0 && d.resumable === false ? '. ' + t('El servidor no permite reanudar: empezará de nuevo') : '');
     default: {
@@ -62,6 +62,12 @@ function describe(d, own) {
     }
   }
 }
+/** Lo que se cuenta de un comprimido mientras se abre o si no se pudo abrir. */
+function unpacked({ unpack: u }) {
+  if (u?.state === 'queued') return t('En espera para descomprimir');
+  if (u?.state === 'running') return t('Descomprimiendo') + (u.percent == null ? '' : ` (${u.percent} %)`);
+  if (u?.state === 'error') return t('No se pudo descomprimir: {0}', t(u.error));
+}
 function actions(d, own) {
   const b = (label, f) => h('button', { textContent: t(label), onclick: f });
   if (!own) {
@@ -71,7 +77,13 @@ function actions(d, own) {
   }
   const p = (label, a) => b(label, act(`downloads/${d.id}/${a}`));
   const out = [];
-  if (d.state === 'done') out.push(p('Abrir', 'open'), p('Carpeta', 'folder'));
+  if (d.state === 'done') {
+    const u = d.unpack?.state;
+    if (u === 'done') out.push(p('Ver archivos', 'extracted'));
+    else if (['queued', 'running'].includes(u)) out.push(p('Cancelar', 'extract-skip'));
+    else if (d.archive) out.push(p('Descomprimir', 'extract'));
+    if (!d.unpack?.deleted) out.push(u === 'done' ? null : p('Abrir', 'open'), p('Carpeta', 'folder'));
+  }
   if (LIVE.includes(d.state)) out.push(p('Pausar', 'pause'));
   if (d.state === 'queued') out.push(d.retryAt ? p('Reintentar ya', 'resume') : null, p('Pausar', 'pause'));
   if (d.state === 'paused') out.push(p('Reanudar', 'resume'));
@@ -134,6 +146,9 @@ function announce(old, now) {
   const done = ended.filter(d => d.state === 'done'), bad = ended.filter(d => d.state === 'error');
   if (ended.length > 3) return say([done.length && t('{0} descargas completadas', done.length), bad.length && t('{0} descargas con error', bad.length)].filter(Boolean).join(', '));
   for (const d of done) say(t('Completada: {0}', d.name || d.url));
+  for (const d of now) if (old.has(d.id) && d.unpack && old.get(d.id).unpack?.state !== d.unpack.state) {
+    if (d.unpack.state === 'done') say(t('Descomprimido: {0}', d.name)); else if (d.unpack.state === 'error') say(`${d.name}. ${unpacked(d)}`);
+  }
   for (const d of bad) say(t('Error en {0}: {1}', d.name || d.url, t(d.error || 'Error')));
 }
 
@@ -189,6 +204,9 @@ function render() {
       h('span', { className: 'acts' }, h('button', { textContent: t('Permitir'), onclick: answer(true) }), h('button', { textContent: t('Rechazar'), onclick: answer(false) }))];
   });
   banner('quota', source === 'own' && S.quotaUntil && String(S.quotaUntil), () => t('Cuota de {0} agotada. Las descargas siguen el {1}.', size(S.settings.quota.mb * 1048576), new Date(S.quotaUntil).toLocaleString(lang())));
+  const offers = S.downloads.filter(d => d.unpack?.state === 'offer');
+  banner('offer', offers.map(d => d.id).join(), () => [h('span', { textContent: offers.length > 1 ? t('{0} archivos comprimidos ya están descargados. ¿Descomprimirlos?', offers.length) : t('«{0}» ya está descargado. ¿Descomprimirlo?', offers[0].name) }),
+    h('span', { className: 'acts' }, h('button', { textContent: t(offers.length > 1 ? 'Descomprimir todos' : 'Descomprimir'), onclick: act('downloads/all/extract') }), h('button', { textContent: t('Ahora no'), onclick: act('downloads/all/extract-skip') }))]);
   banner('lost', S.lost && 'sí');
   banner('warning', S.warning, () => t('No se pudo guardar la lista de descargas: {0}', t(S.warning)));
   updateBanner(S.update);
@@ -201,13 +219,13 @@ function paint(r, d, own) {
   set(r.name, name);
   if (r.name.title !== name) r.name.title = name;
   set(r.meta, describe(d, own));
-  r.meta.classList.toggle('bad', d.state === 'error' || !!d.retryAt);
-  r.li.classList.toggle('done', d.state === 'done');
+  r.meta.classList.toggle('bad', d.state === 'error' || !!d.retryAt || d.unpack?.state === 'error');
+  r.li.classList.toggle('done', d.state === 'done' && d.unpack?.state !== 'running');
   r.li.classList.toggle('paused', d.state === 'paused');
   r.li.classList.toggle('failed', d.state === 'error');
   const kind = d.category ?? 'Otros';
   if (r.tile.dataset.kind !== kind) { r.tile.dataset.kind = kind; r.tile.replaceChildren(icon(kind)); }
-  const sig = d.state + d.errorCode + !!d.retryAt + lang();
+  const sig = d.state + d.errorCode + !!d.retryAt + d.archive + d.unpack?.state + d.unpack?.deleted + lang();
   if (r.sig !== sig) {
     r.sig = sig;
     const had = r.acts.contains(document.activeElement);
@@ -216,9 +234,9 @@ function paint(r, d, own) {
     r.label = null;
   }
   if (r.label !== name) { r.label = name; for (const b of r.acts.children) b.setAttribute('aria-label', `${b.textContent}: ${name}`); r.bar.setAttribute('aria-label', name); }
-  const pct = d.percent ?? (d.total ? d.done / d.total * 100 : null);
+  const open = d.unpack?.state === 'running' ? d.unpack.percent ?? 0 : null, pct = open ?? d.percent ?? (d.total ? d.done / d.total * 100 : null);
   if (pct == null) r.bar.removeAttribute('aria-valuenow'); else r.bar.setAttribute('aria-valuenow', Math.floor(pct));
-  const segs = d.state === 'done' ? [] : d.segments?.length ? d.segments : [[0, (pct ?? 0) / 100, 1, 0]];
+  const segs = open != null ? [[0, open / 100, 1, 0]] : d.state === 'done' ? [] : d.segments?.length ? d.segments : [[0, (pct ?? 0) / 100, 1, 0]];
   while (r.bar.children.length > segs.length) r.bar.lastChild.remove();
   segs.forEach(([a, b, , live], i) => {
     const e = r.bar.children[i] ?? r.bar.appendChild(h('i'));
@@ -433,6 +451,9 @@ function settings(at) {
       select('Calidad de los vídeos si no la eliges', 'vq', [['0', 'La mejor'], ...[2160, 1440, 1080, 720, 480, 360].map(n => [String(n), t('Hasta {0}p', n)])], String(s.videoQuality)),
       h('p', { className: 'hint' }, t('El vídeo se une con FFmpeg, un programa aparte con licencia LGPL.'), ' ', h('a', { href: 'https://ffmpeg.org', target: '_blank', rel: 'noopener', textContent: 'ffmpeg.org' })),
       S.windows ? check('Analizar cada archivo con Microsoft Defender al terminar', 'av', s.antivirus === 'defender') : null,
+      select('Al terminar de bajar un archivo comprimido', 'unpack', [['ask', 'Preguntar si se descomprime'], ['always', 'Descomprimirlo solo'], ['never', 'No hacer nada']], s.extract),
+      h('p', { className: 'hint', textContent: t('ZIP, TAR y GZ se abren sin instalar nada. Para RAR y 7z se usa WinRAR, 7-Zip o el propio sistema.') }),
+      check('Borrar el archivo comprimido después de descomprimirlo', 'unpackDel', s.extractDelete),
       check('Apagar el equipo al terminar todas las descargas (solo la próxima vez)', 'off', s.shutdownWhenDone)),
     group(t('Cuota de descarga'), field('Máximo (MB)', 'quotaMb', { type: 'number', min: 0, value: s.quota.mb }, '0 = sin límite'), field('Cada (horas)', 'quotaHours', { type: 'number', min: 1, max: 720, value: s.quota.hours })),
     group(t('Colas con horario'), queues.box,
@@ -447,7 +468,7 @@ function settings(at) {
       h('p', {}, h('button', { type: 'button', className: 'danger', textContent: t('Cerrar la aplicación y detener las descargas'), onclick: act('quit') }))),
   ], 'Guardar', f => post('settings', {
     dir: f.dir.value, useCategories: f.cats.checked, connections: f.connections.value, maxActive: f.maxActive.value, retries: f.retries.value, videoQuality: f.vq.value, proxy: f.proxy.value, shutdownWhenDone: f.off.checked,
-    checkUpdates: f.updates.checked, clipboard: f.clip.checked, language: f.language.value, antivirus: f.av?.checked ? 'defender' : '', quota: { mb: f.quotaMb.value, hours: f.quotaHours.value }, queues: queues.read(), logins: logins.read(),
+    checkUpdates: f.updates.checked, clipboard: f.clip.checked, language: f.language.value, extract: f.unpack.value, extractDelete: f.unpackDel.checked, antivirus: f.av?.checked ? 'defender' : '', quota: { mb: f.quotaMb.value, hours: f.quotaHours.value }, queues: queues.read(), logins: logins.read(),
     providers: Object.fromEntries(Object.keys(pr).map(id => [id, { enabled: f[id + '_on'].checked, url: f[id + '_url'].value, user: f[id + '_user']?.value, password: f[id + '_pw']?.value }])),
   }));
   if (at) { const on = $('dlg').querySelector(`[name=${at}_on]`); on.closest('.group').scrollIntoView(); on.focus({ preventScroll: true }); }

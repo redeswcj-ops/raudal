@@ -7,8 +7,9 @@ import { Download, friendly } from './download.js';
 import { Limiter } from './limiter.js';
 import { isVideo } from './manifest.js';
 import { Ffmpeg } from './ffmpeg.js';
+import { canExtract, dropTemp, extract, partOf, tempFor } from './extract.js';
 import { isTransient, probe, via } from './net.js';
-import { isHttp, isLink, parseChecksum, readJson, safeName, writeJson } from './util.js';
+import { isHttp, isLink, nameFromUrl, parseChecksum, readJson, safeName, writeJson } from './util.js';
 import { Modules } from './modules.js';
 import { redact, Vault } from './vault.js';
 
@@ -35,6 +36,8 @@ export const DEFAULTS = {
   quota: { mb: 0, hours: 1 },
   logins: [], // { host, type: 'basic' | 'ntlm' | 'windows', user, password }
   antivirus: '',
+  extract: 'ask', // al terminar de bajar un comprimido: 'ask', 'always' o 'never'
+  extractDelete: false, // borrar el comprimido después de descomprimirlo
   checkUpdates: true,
   clipboard: false, // capturar los enlaces que se copian: solo si se pide
   trusted: [], // orígenes de la extensión que el usuario ha permitido
@@ -50,7 +53,7 @@ export const DEFAULTS = {
 };
 
 const PUBLIC = ['id', 'url', 'name', 'path', 'category', 'total', 'state', 'error', 'errorCode', 'queue', 'createdAt',
-  'finishedAt', 'resumable', 'connections', 'limit', 'referrer', 'checksum', 'verified', 'percent', 'kind', 'scan', 'checkedAt', 'retryAt'];
+  'finishedAt', 'resumable', 'connections', 'limit', 'referrer', 'checksum', 'verified', 'percent', 'kind', 'scan', 'checkedAt', 'retryAt', 'unpack'];
 const MAX_TRIES = 40; // con esperas de hasta 15 minutos, unas 8 horas sin conexión
 
 export const isExtension = o => /^(moz-extension:\/\/[\da-f-]{36}|chrome-extension:\/\/[a-p]{32})$/.test(o ?? '');
@@ -80,6 +83,7 @@ export class Manager {
     for (const d of list) {
       if (LIVE.includes(d.state)) d.state = 'queued';
       if (d.kind === 'hls') d.kind = 'video'; // así lo guardaban las versiones anteriores a la 0.8
+      if (['queued', 'running'].includes(d.unpack?.state)) { dropTemp(d.unpack.tmp); d.unpack = { state: 'queued' }; }
       this.items.set(d.id, new Download(d, this.ctx));
     }
     this.#protect();
@@ -144,7 +148,7 @@ export class Manager {
   }
   async restart(id) {
     const x = this.get(id);
-    await x.stop();
+    await Promise.all([x.stop(), this.#dropUnpack(x)]);
     if (x.d.path) await fs.promises.rm(x.part, { force: true });
     await dropWork(x.d);
     Object.assign(x.d, { segments: null, state: 'queued', error: null, total: null, path: null, verified: false, replace: false, now: true, tries: 0 });
@@ -153,7 +157,7 @@ export class Manager {
   }
   async remove(id, deleteFile) {
     const x = this.get(id);
-    await x.stop();
+    await Promise.all([x.stop(), this.#dropUnpack(x)]);
     if (x.d.path) {
       if (x.d.state !== 'done') await fs.promises.rm(x.part, { force: true });
       else if (deleteFile) await fs.promises.rm(x.d.path, { force: true });
@@ -167,7 +171,7 @@ export class Manager {
     const x = this.get(id), { d } = x;
     if (o.url) {
       if (!isLink(o.url)) throw new Error('Solo se admiten enlaces HTTP, HTTPS y FTP');
-      await x.stop();
+      await Promise.all([x.stop(), this.#dropUnpack(x)]);
       Object.assign(d, { url: o.url, verify: true, validator: null, state: 'queued', error: null, now: true, tries: 0, plain: !!o.plain });
       delete d.retryAt;
       if (o.cookies != null) d.cookies = line(o.cookies);
@@ -177,6 +181,69 @@ export class Manager {
     if (o.limit != null) { d.limit = clamp(o.limit, 0, 1e12); x.limiter.set(d.limit); }
     if (o.queue) d.queue = this.#queueId(o.queue);
     this.save(); this.tick();
+  }
+
+  /** ¿Hay que descomprimirlo, preguntarlo o nada? Un RAR en partes espera a tenerlas todas. */
+  #arrived(x) {
+    const { extract: mode } = this.settings, name = path.basename(x.d.path ?? ''), part = partOf(name);
+    if (mode === 'never' || x.d.state !== 'done' || x.d.resync) return delete x.d.resync; // lo que se vuelve a bajar solo no se abre cada vez
+    const group = part ? this.#parts(x.d) : [x];
+    if (group.some(y => y.d.state !== 'done')) return;
+    const first = part ? group.find(y => partOf(path.basename(y.d.path)).n === 1) : x;
+    if (first && canExtract(path.basename(first.d.path)) && !first.d.unpack) first.d.unpack = { state: mode === 'always' ? 'queued' : 'offer' };
+  }
+  /** Las demás partes del mismo RAR que hay en la lista, también las que aún no tienen archivo. */
+  #parts(d) {
+    const { base } = partOf(path.basename(d.path)), dir = path.dirname(d.path);
+    return [...this.items.values()].filter(({ d: o }) => partOf(o.path ? path.basename(o.path) : o.name || nameFromUrl(o.url))?.base === base && (!o.path || path.dirname(o.path) === dir));
+  }
+  extract(id) {
+    const { d } = this.get(id);
+    if (d.state !== 'done' || !canExtract(path.basename(d.path))) throw new Error('Ese archivo no se puede descomprimir');
+    if (!['queued', 'running'].includes(d.unpack?.state)) d.unpack = { state: 'queued' };
+    this.save(); this.tick();
+  }
+  /** Detiene la descompresión o descarta la propuesta. */
+  async skipExtract(id) {
+    const x = this.get(id);
+    if (x.d.unpack?.state !== 'done') await this.#dropUnpack(x);
+    this.save(); this.#maybeShutdown();
+  }
+  async forgetExtract(id) { await this.#dropUnpack(this.get(id)); this.save(); }
+  async #dropUnpack(x) {
+    x.unpacking?.ctl.abort();
+    await x.unpacking?.end;
+    delete x.d.unpack;
+  }
+  /** De una en una: varias a la vez solo harían saltar el disco de un sitio a otro. */
+  #unpackNext() {
+    const all = [...this.items.values()];
+    if (all.some(x => x.unpacking)) return;
+    const x = all.find(x => x.d.unpack?.state === 'queued' && x.d.state === 'done');
+    if (!x) return;
+    const { d } = x, ctl = new AbortController(), tmp = tempFor(d.path);
+    d.unpack = { state: 'running', percent: null, tmp };
+    const progress = n => { const percent = Math.floor(n * 100); if (percent !== d.unpack.percent) d.unpack = { ...d.unpack, percent }; };
+    const work = async () => {
+      try {
+        const r = await (this.ctx.extract ?? extract)(d.path, { tmp, signal: ctl.signal, progress });
+        d.unpack = { state: 'done', ...r };
+        if (this.settings.extractDelete && !this.settings.queues.some(q => q.id === d.queue && q.syncHours)) {
+          const own = partOf(path.basename(d.path)) ? this.#parts(d).filter(y => y.d.state === 'done') : [x];
+          for (const y of own) await fs.promises.rm(y.d.path, { force: true });
+          d.unpack = { ...d.unpack, deleted: true };
+        }
+      } catch (e) {
+        if (ctl.signal.aborted) d.unpack = { state: 'queued' };
+        else if (d.unpack.state !== 'done') d.unpack = { state: 'error', error: friendly(e), code: e.code };
+      }
+      x.unpacking = null;
+      if (this.closed) return;
+      this.save(); this.#maybeShutdown(); this.tick();
+    };
+    x.unpacking = { ctl };
+    this.save(); // queda anotada la carpeta provisional, por si se corta la luz
+    x.unpacking.end = work();
   }
 
   #queueId(id) { return this.settings.queues.some(q => q.id === id) ? id : 'main'; }
@@ -203,10 +270,11 @@ export class Manager {
     if (o.maxActive != null) s.maxActive = clamp(o.maxActive, 1, 20);
     if (o.retries != null) s.retries = clamp(o.retries, 0, 100);
     if (o.limit != null) { s.limit = clamp(o.limit, 0, 1e12); this.limiter.set(s.limit); }
-    for (const k of ['useCategories', 'shutdownWhenDone', 'checkUpdates', 'guided', 'clipboard']) if (o[k] != null) s[k] = !!o[k];
+    for (const k of ['useCategories', 'shutdownWhenDone', 'checkUpdates', 'guided', 'clipboard', 'extractDelete']) if (o[k] != null) s[k] = !!o[k];
     if (o.videoQuality != null) s.videoQuality = clamp(o.videoQuality, 0, 10000);
     if (o.ffmpeg != null) s.ffmpeg = String(o.ffmpeg);
     if (o.antivirus != null) s.antivirus = o.antivirus === 'defender' ? 'defender' : '';
+    if (o.extract != null) s.extract = ['always', 'never'].includes(o.extract) ? o.extract : 'ask';
     if (o.language != null) s.language = /^[a-z]{2}$/.test(o.language) ? o.language : '';
     if (o.quota) s.quota = { mb: clamp(o.quota.mb, 0, 1e9), hours: clamp(o.quota.hours, 1, 720) };
     if (o.trusted) s.trusted = o.trusted.filter(isExtension).slice(0, 20);
@@ -299,7 +367,7 @@ export class Manager {
       x.start().then(() => {
         this.#retryLater(x);
         if (x.requeue && x.d.state === 'paused') x.d.state = 'queued'; else if (x.d.state !== 'queued') delete x.d.now;
-        if (x.d.state === 'done') { delete x.d.tries; delete x.d.triedAt; }
+        if (x.d.state === 'done') { delete x.d.tries; delete x.d.triedAt; this.#arrived(x); }
         x.requeue = false;
         this.save();
         if (['done', 'error'].includes(x.d.state)) this.#maybeShutdown();
@@ -307,13 +375,14 @@ export class Manager {
       });
     }
     for (const q of queues) if (q.syncHours && openNow.get(q.id) && !over) this.#sync(q, all, +now);
+    this.#unpackNext();
   }
 
   /** Vuelve a bajar los archivos de la cola que hayan cambiado en el servidor. */
   #sync(q, all, now) {
     for (const x of all) {
       const { d } = x;
-      if (d.queue !== q.id || d.state !== 'done' || d.kind !== 'http' || x.checking || now - (d.checkedAt ?? d.finishedAt) < q.syncHours * 3600e3) continue;
+      if (d.queue !== q.id || d.state !== 'done' || d.kind !== 'http' || x.checking || x.unpacking || now - (d.checkedAt ?? d.finishedAt) < q.syncHours * 3600e3) continue;
       x.checking = true;
       d.checkedAt = now;
       x.locate().then(t => probe(t.url, { headers: t.headers, ...via(this.settings) })).then(r => {
@@ -322,13 +391,13 @@ export class Manager {
         // Una página web en lugar del archivo suele ser un aviso o un inicio de sesión, no una versión nueva.
         if (d.type != null && r.type === 'text/html' && d.type !== r.type) return;
         const changed = (r.total != null && r.total !== d.total) || (r.validator && r.validator !== d.validator) || !fs.existsSync(d.path);
-        if (changed) Object.assign(d, { segments: null, state: 'queued', total: null, verified: false, replace: true });
+        if (changed && !x.unpacking) Object.assign(d, { unpack: undefined, resync: true, segments: null, state: 'queued', total: null, verified: false, replace: true });
       }).catch(() => {}).finally(() => { x.checking = false; if (!this.closed) { this.save(); this.tick(); } });
     }
   }
 
   #maybeShutdown() {
-    const busy = [...this.items.values()].some(x => x.running || x.d.state === 'queued');
+    const busy = [...this.items.values()].some(x => x.running || x.d.state === 'queued' || ['queued', 'running'].includes(x.d.unpack?.state));
     if (busy || !this.#worked) return;
     this.#worked = false;
     if (![...this.items.values()].some(x => x.d.state === 'done')) return;
@@ -343,6 +412,7 @@ export class Manager {
       for (const k of PUBLIC) o[k] = x.d[k];
       return Object.assign(o, {
         tool: x.d.state === 'joining' ? this.ffmpeg.percent : null,
+        archive: x.d.state === 'done' && canExtract(path.basename(x.d.path ?? '')),
         done: x.done, speed: x.speed, active: x.conns.size, awaiting: this.awaiting === x.d.id,
         segments: x.d.total && x.d.state !== 'done' ? (x.d.segments ?? []).map(s => [s.start / x.d.total, s.pos / x.d.total, s.end / x.d.total, s.busy ? 1 : 0]) : [],
       });
@@ -410,7 +480,7 @@ export class Manager {
     this.tick = () => {};
     this.ffmpeg.close();
     const active = [...this.items.values()].filter(x => x.running);
-    await Promise.all(active.map(x => x.stop()));
+    await Promise.all([...active.map(x => x.stop()), ...[...this.items.values()].map(x => { x.unpacking?.ctl.abort(); return x.unpacking?.end; })]);
     for (const x of active) if (x.d.state === 'paused') x.d.state = 'queued'; // continúan al reabrir
     this.#flush();
   }

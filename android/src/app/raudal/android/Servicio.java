@@ -27,6 +27,8 @@ public final class Servicio extends Service {
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
         ultimo = id;
+        int zip = i == null ? 0 : i.getIntExtra("descomprimir", 0);
+        if (zip != 0) g.descomprimir(zip); // el botón del aviso
         try {
             startForeground(1, g.resumen(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         } catch (RuntimeException x) { // Android puede negarlo al reiniciar el servicio en segundo plano
@@ -44,7 +46,7 @@ public final class Servicio extends Service {
         @Override public void run() {
             if (g.pendientes() > 0) {
                 getSystemService(NotificationManager.class).notify(1, g.resumen());
-                if (g.hayRed()) despierto.acquire(60_000); else if (despierto.isHeld()) despierto.release();
+                if (g.hayRed() || g.abriendo()) despierto.acquire(60_000); else if (despierto.isHeld()) despierto.release();
             }
             h.postDelayed(this, 1500);
         }

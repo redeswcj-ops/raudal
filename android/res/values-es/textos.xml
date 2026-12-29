@@ -71,4 +71,25 @@
     <string name="ficha_sin_tamano">El servidor no lo indica</string>
     <string name="ficha_sin_tipo">Desconocido</string>
     <string name="ficha_sin_datos">No se pudieron consultar los datos del archivo. Si lo descargas, quedará en la lista y empezará cuando sea posible.</string>
+    <string name="descomprimir">Descomprimir</string>
+    <string name="ahora_no">Ahora no</string>
+    <string name="ver_archivos">Ver archivos</string>
+    <string name="zip_pregunta">«%1$s» ya está descargado. ¿Descomprimirlo?</string>
+    <string name="zip_pregunta_varios">%1$d archivos ZIP ya están descargados. ¿Descomprimirlos?</string>
+    <string name="zip_espera">En espera para descomprimir</string>
+    <string name="descomprimiendo">Descomprimiendo, %1$d %%</string>
+    <string name="zip_hecho">Descomprimido en Descargas/%1$s</string>
+    <string name="zip_clave">El archivo pide una contraseña: ábrelo con otra app</string>
+    <string name="zip_danado">El archivo comprimido está dañado o incompleto</string>
+    <string name="zip_peligro">El archivo comprimido contiene rutas peligrosas y no se ha abierto</string>
+    <string name="zip_formato">Este ZIP usa un formato que Raudal no abre: prueba con otra app</string>
+    <string name="zip_espacio">No hay espacio suficiente para descomprimirlo</string>
+    <string name="zip_disco">No se pudo descomprimir. Puede que el archivo ya no esté.</string>
+    <string name="al_terminar_zip">Al terminar de bajar un ZIP</string>
+    <string name="zip_preguntar">Preguntar si se descomprime</string>
+    <string name="zip_siempre">Descomprimirlo solo</string>
+    <string name="zip_nunca">No hacer nada</string>
+    <string name="zip_borrar">Borrar el ZIP después de descomprimirlo</string>
+    <string name="aviso_zip">ZIP descomprimido</string>
+    <string name="aviso_zip_error">No se pudo descomprimir</string>
 </resources>

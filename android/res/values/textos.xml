@@ -71,4 +71,25 @@
     <string name="ficha_sin_tamano">The server does not say</string>
     <string name="ficha_sin_tipo">Unknown</string>
     <string name="ficha_sin_datos">The file details could not be checked. If you download it, it stays in the list and starts when possible.</string>
+    <string name="descomprimir">Extract</string>
+    <string name="ahora_no">Not now</string>
+    <string name="ver_archivos">Show files</string>
+    <string name="zip_pregunta">“%1$s” has finished downloading. Extract it?</string>
+    <string name="zip_pregunta_varios">%1$d ZIP files have finished downloading. Extract them?</string>
+    <string name="zip_espera">Waiting to extract</string>
+    <string name="descomprimiendo">Extracting, %1$d%%</string>
+    <string name="zip_hecho">Extracted to Download/%1$s</string>
+    <string name="zip_clave">The file needs a password: open it with another app</string>
+    <string name="zip_danado">The archive is damaged or incomplete</string>
+    <string name="zip_peligro">The archive contains unsafe paths and was not opened</string>
+    <string name="zip_formato">This ZIP uses a format Raudal cannot open: try another app</string>
+    <string name="zip_espacio">There is not enough space to extract it</string>
+    <string name="zip_disco">Could not extract it. The file may be gone.</string>
+    <string name="al_terminar_zip">When a ZIP finishes downloading</string>
+    <string name="zip_preguntar">Ask whether to extract it</string>
+    <string name="zip_siempre">Extract it automatically</string>
+    <string name="zip_nunca">Do nothing</string>
+    <string name="zip_borrar">Delete the ZIP after extracting it</string>
+    <string name="aviso_zip">ZIP extracted</string>
+    <string name="aviso_zip_error">Could not extract</string>
 </resources>

@@ -1,0 +1,439 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { pipeline } from 'node:stream/promises';
+import { isBusy, safeName } from './util.js';
+
+const WIN = process.platform === 'win32';
+const KIND = /\.(zip|rar|7z|tar|tgz|tbz2?|txz|tzst|tar\.(?:gz|bz2|xz|zst)|gz)$/i;
+const PART = /^(.*)\.part(\d+)\.rar$/i;
+const RESERVE = 200 * 1048576; // lo que siempre se deja libre en el disco
+const TEMP = /^\.raudal-[0-9a-f]{12}$/;
+
+export class ExtractError extends Error {
+  constructor(message, code) { super(message); this.code = code; }
+}
+const damaged = () => new ExtractError('El archivo comprimido está dañado o incompleto', 'corrupt');
+const locked = () => new ExtractError('El archivo pide una contraseña: ábrelo con 7-Zip o WinRAR', 'password');
+const full = () => new ExtractError('No hay espacio suficiente en el disco para descomprimirlo', 'full');
+
+/** De un RAR en varias partes, su nombre común y el número: { base, n }. */
+export function partOf(name) {
+  const m = PART.exec(name);
+  return m && { base: m[1].toLowerCase(), n: +m[2] };
+}
+/** ¿Se puede descomprimir? De un RAR en partes solo se ofrece la primera, que abre las demás. */
+export const canExtract = name => KIND.test(name ?? '') && (partOf(name)?.n ?? 1) === 1;
+
+/** Carpeta provisional junto al archivo: la definitiva solo aparece cuando todo ha salido bien. */
+export const tempFor = file => path.join(path.dirname(file), '.raudal-' + crypto.randomBytes(6).toString('hex'));
+export async function dropTemp(tmp) {
+  if (tmp && TEMP.test(path.basename(tmp))) await fs.promises.rm(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+}
+
+/**
+ * Descomprime `file` junto a él y devuelve { path, files, skipped }.
+ * `tools` permite sustituir los programas externos en las pruebas.
+ */
+export async function extract(file, { tmp = tempFor(file), signal, progress = () => {}, tools = findTools } = {}) {
+  const name = path.basename(file), type = KIND.exec(name)?.[1].toLowerCase();
+  if (!type) throw damaged();
+  if (!fs.existsSync(file)) throw new ExtractError('El archivo ya no está en su carpeta', 'missing');
+  // Un archivo pequeño puede ocupar muchísimo al abrirse: se vigila el disco mientras tanto.
+  const watch = new AbortController();
+  const timer = setInterval(() => free(path.dirname(file)).then(n => { if (n < RESERVE) watch.abort(full()); }), 1000);
+  const job = { file, tmp, progress, tools, skipped: 0, signal: signal ? AbortSignal.any([signal, watch.signal]) : watch.signal };
+  try {
+    await fs.promises.mkdir(tmp);
+    const base = name.replace(KIND, '').replace(/\.part\d+$/i, '') || 'descarga';
+    if (type === 'zip') await unzip(job);
+    else if (type === 'gz') await gunzip(job, safeName(base));
+    else if (type === 'rar') await byTool(job, 'rar', await isVolume(file));
+    else if (type === '7z') await byTool(job, '7z');
+    else if (WIN && /^(tar|tgz|tar\.gz|tzst|tar\.zst)$/.test(type)) await untar(job, type);
+    else await byTool(job, 'tar');
+    job.signal.throwIfAborted();
+    const files = await check(job);
+    if (!files) throw damaged();
+    return { path: await publish(tmp, path.dirname(file), safeName(base)), files, skipped: job.skipped };
+  } catch (e) {
+    if (watch.signal.aborted && !signal?.aborted) throw full();
+    if (signal?.aborted) throw signal.reason;
+    if (e.code === 'ENOSPC') throw full();
+    if (typeof e.code === 'string' && /^(Z_|ERR_|ZSTD_)/.test(e.code)) throw damaged();
+    throw e;
+  } finally {
+    clearInterval(timer);
+    await dropTemp(tmp);
+  }
+}
+
+const free = dir => fs.promises.statfs(dir).then(s => s.bavail * s.bsize, () => Infinity);
+
+/** Lo que salió se mueve a su sitio de una vez; si es una sola carpeta o un solo archivo, sin envolverlo en otra. */
+async function publish(tmp, dir, base) {
+  const list = await fs.promises.readdir(tmp);
+  const [from, name] = list.length === 1 ? [path.join(tmp, list[0]), list[0]] : [tmp, base];
+  const ext = (await fs.promises.stat(from)).isDirectory() ? '' : path.extname(name);
+  for (let i = 0, tries = 0; ;) {
+    const to = path.join(dir, i ? `${name.slice(0, name.length - ext.length)} (${i})${ext}` : name);
+    if (fs.existsSync(to)) { i++; continue; }
+    try { await fs.promises.rename(from, to); return to; } catch (e) { // el antivirus puede estar mirando lo recién creado
+      if (['EEXIST', 'ENOTEMPTY'].includes(e.code)) { i++; continue; }
+      if (!isBusy(e) || ++tries > 20) throw e;
+      await new Promise(r => setTimeout(r, 300));
+    }
+  }
+}
+
+/** Cuenta los archivos, quita los enlaces que salen de la carpeta y les pone la marca de «viene de Internet». */
+async function check(job) {
+  const root = await fs.promises.realpath(job.tmp), inside = p => p === root || p.startsWith(root + path.sep);
+  let files = 0;
+  const walk = async dir => {
+    for (const e of await fs.promises.readdir(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isSymbolicLink()) {
+        if (inside(await fs.promises.realpath(p).catch(() => ''))) files++;
+        else { await fs.promises.rm(p, { force: true }); job.skipped++; }
+      } else if (e.isDirectory()) await walk(p);
+      else {
+        files++;
+        if (WIN) await fs.promises.writeFile(p + ':Zone.Identifier', '[ZoneTransfer]\r\nZoneId=3\r\n').catch(() => {});
+      }
+      job.signal.throwIfAborted();
+    }
+  };
+  await walk(job.tmp);
+  return files;
+}
+
+/** Ruta dentro de la carpeta provisional para un nombre que no es de fiar. */
+function inner(job, name) {
+  const parts = name.split(/[\\/]+/).filter(p => p && p !== '.');
+  if (parts.includes('..')) throw new ExtractError('El archivo comprimido contiene rutas peligrosas y no se ha abierto', 'unsafe');
+  return parts.length ? path.join(job.tmp, ...parts.map(safeName)) : null;
+}
+/** Crea un archivo nuevo; dos nombres que Windows no distingue (A.txt y a.txt) no se pisan. */
+async function create(to) {
+  await fs.promises.mkdir(path.dirname(to), { recursive: true });
+  const { dir, name, ext } = path.parse(to);
+  for (let i = 0; ; i++) {
+    const p = i ? path.join(dir, `${name} (${i})${ext}`) : to;
+    try { return [await fs.promises.open(p, 'wx'), p]; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+  }
+}
+async function writeAll(fh, b) { for (let o = 0; o < b.length;) o += (await fh.write(b, o)).bytesWritten; }
+
+// ───────────────────────── ZIP ─────────────────────────
+
+const CP850 = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº¿®¬½¼¡«»░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐└┴┬├─┼ãÃ╚╔╩╦╠═╬¤ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀ÓßÔÒõÕµþÞÚÛÙýÝ¯´\u00ad±‗¾¶§÷¸°¨·¹³²■\u00a0';
+const UTF8 = new TextDecoder('utf-8', { fatal: true });
+/** Sin la marca de UTF-8, muchos programas lo escriben igual; si no lo es, son letras de MS-DOS. */
+function zipName(b) {
+  try { return UTF8.decode(b); } catch { return Array.from(b, c => c < 128 ? String.fromCharCode(c) : CP850[c - 128]).join(''); }
+}
+
+async function readAt(fh, pos, len) {
+  const b = Buffer.alloc(len);
+  for (let o = 0; o < len;) {
+    const { bytesRead } = await fh.read(b, o, len - o, pos + o);
+    if (!bytesRead) throw damaged();
+    o += bytesRead;
+  }
+  return b;
+}
+async function* span(fh, pos, len, onRead) {
+  while (len > 0) {
+    const b = await readAt(fh, pos, Math.min(len, 262144));
+    pos += b.length; len -= b.length;
+    onRead?.(b.length);
+    yield b;
+  }
+}
+
+/** El índice de un ZIP está al final: { entries } o { tool } si hace falta un programa externo. */
+async function zipIndex(fh) {
+  const { size } = await fh.stat(), tail = Math.min(size, 65557 + 20);
+  if (size < 22) throw damaged();
+  const b = await readAt(fh, size - tail, tail);
+  let i = b.length - 22;
+  while (i >= 0 && !(b.readUInt32LE(i) === 0x06054b50 && i + 22 + b.readUInt16LE(i + 20) <= b.length)) i--;
+  if (i < 0) throw damaged();
+  let disk = b.readUInt16LE(i + 4), count = b.readUInt16LE(i + 10), len = b.readUInt32LE(i + 12), at = b.readUInt32LE(i + 16);
+  let end = size - tail + i;
+  if ((count === 0xffff || len === 0xffffffff || at === 0xffffffff) && i >= 20 && b.readUInt32LE(i - 20) === 0x07064b50) {
+    end = Number(b.readBigUInt64LE(i - 12));
+    const z = await readAt(fh, end, 56).catch(() => { throw damaged(); });
+    if (z.readUInt32LE(0) !== 0x06064b50) throw damaged();
+    disk = z.readUInt32LE(16); count = Number(z.readBigUInt64LE(32)); len = Number(z.readBigUInt64LE(40)); at = Number(z.readBigUInt64LE(48));
+  }
+  if (disk && disk !== 0xffff) return { tool: true, volume: true };
+  const shift = end - len - at; // un programa delante del ZIP desplaza todas las posiciones
+  if (shift < 0 || len > size) throw damaged();
+  const c = await readAt(fh, at + shift, len), entries = [];
+  let tool = false;
+  for (let p = 0; entries.length < count;) {
+    if (p + 46 > c.length || c.readUInt32LE(p) !== 0x02014b50) throw damaged();
+    const [n, m, k] = [28, 30, 32].map(o => c.readUInt16LE(p + o));
+    if (p + 46 + n + m + k > c.length) throw damaged();
+    const e = {
+      host: c[p + 5], flags: c.readUInt16LE(p + 8), method: c.readUInt16LE(p + 10), date: dosDate(c.readUInt16LE(p + 14), c.readUInt16LE(p + 12)),
+      crc: c.readUInt32LE(p + 16), packed: c.readUInt32LE(p + 20), size: c.readUInt32LE(p + 24), mode: c.readUInt32LE(p + 38) >>> 16, at: c.readUInt32LE(p + 42),
+      name: zipName(c.subarray(p + 46, p + 46 + n)),
+    };
+    for (let x = c.subarray(p + 46 + n, p + 46 + n + m); x.length >= 4;) {
+      const id = x.readUInt16LE(0), v = x.subarray(4, 4 + x.readUInt16LE(2));
+      if (id === 1) {
+        let o = 0;
+        for (const f of ['size', 'packed', 'at']) if (e[f] === 0xffffffff) { if (o + 8 > v.length) throw damaged(); e[f] = Number(v.readBigUInt64LE(o)); o += 8; }
+      } else if (id === 0x7075 && v[0] === 1 && !(e.flags & 0x800) && v.length > 5 && v.readUInt32LE(1) === zlib.crc32(c.subarray(p + 46, p + 46 + n))) e.name = zipName(v.subarray(5));
+      x = x.subarray(4 + x.readUInt16LE(2));
+    }
+    e.at += shift;
+    if (e.flags & 1) throw locked();
+    if (![0, 8, 93].includes(e.method)) tool = true;
+    entries.push(e);
+    p += 46 + n + m + k;
+  }
+  return { entries, tool };
+}
+const dosDate = (d, t) => new Date(1980 + (d >> 9), ((d >> 5) & 15) - 1, d & 31, t >> 11, (t >> 5) & 63, (t & 31) * 2);
+
+async function unzip(job) {
+  const fh = await fs.promises.open(job.file, 'r');
+  let index;
+  try {
+    index = await zipIndex(fh);
+    if (!index.tool) {
+      const total = index.entries.reduce((n, e) => n + e.size, 0);
+      if (total + RESERVE > await free(job.tmp)) throw full();
+      let done = 0;
+      for (const e of index.entries) {
+        job.signal.throwIfAborted();
+        if (/^__MACOSX\//.test(e.name)) continue; // datos internos de macOS
+        const to = inner(job, e.name);
+        if (!to) continue;
+        if (/[\\/]$/.test(e.name)) { await fs.promises.mkdir(to, { recursive: true }); continue; }
+        if (e.host === 3 && (e.mode & 0o170000) === 0o120000) { job.skipped++; continue; }
+        const h = await readAt(fh, e.at, 30);
+        if (h.readUInt32LE(0) !== 0x04034b50) throw damaged();
+        const [out, p] = await create(to);
+        try {
+          let size = 0, crc = 0;
+          const from = () => span(fh, e.at + 30 + h.readUInt16LE(26) + h.readUInt16LE(28), e.packed);
+          const step = e.method === 8 ? [zlib.createInflateRaw({ chunkSize: 262144 })] : e.method === 93 ? [zlib.createZstdDecompress({ chunkSize: 262144 })] : [];
+          await pipeline(from, ...step, async src => {
+            for await (const b of src) {
+              if ((size += b.length) > e.size) throw damaged();
+              crc = zlib.crc32(b, crc);
+              await writeAll(out, b);
+              job.progress((done += b.length) / total);
+            }
+          }, { signal: job.signal });
+          if (size !== e.size || crc !== e.crc) throw damaged();
+          if (!WIN && e.host === 3 && e.mode & 0o111) await out.chmod(0o755);
+          if (!isNaN(e.date)) await out.utimes(e.date, e.date).catch(() => {});
+        } finally { await out.close(); }
+      }
+    }
+  } finally { await fh.close(); }
+  if (index.tool) await byTool(job, 'zip', index.volume);
+}
+
+// ───────────────────────── GZ y TAR ─────────────────────────
+
+/** Contenido del archivo, ya sin la capa de compresión. */
+async function* unpacked(job, kind) {
+  const { size } = await fs.promises.stat(job.file);
+  let read = 0;
+  const src = fs.createReadStream(job.file, { highWaterMark: 262144, signal: job.signal });
+  src.on('data', b => { read += b.length; job.progress(read / size); });
+  if (!kind) return yield* src;
+  const z = kind === 'gz' ? zlib.createGunzip({ chunkSize: 262144 }) : zlib.createZstdDecompress({ chunkSize: 262144 });
+  src.on('error', e => z.destroy(e));
+  yield* src.pipe(z);
+}
+
+async function gunzip(job, name) {
+  const [out] = await create(path.join(job.tmp, name));
+  try { for await (const b of unpacked(job, 'gz')) await writeAll(out, b); } finally { await out.close(); }
+}
+
+/** Lector propio para Windows: el tar del sistema pierde los nombres en otros alfabetos. */
+async function untar(job, type) {
+  const it = unpacked(job, /gz$/.test(type) ? 'gz' : /zst$/.test(type) ? 'zst' : null);
+  let left = Buffer.alloc(0);
+  const some = async max => { // hasta `max` bytes, o null al final
+    if (!left.length) { const r = await it.next(); if (r.done) return null; left = r.value; }
+    const b = left.subarray(0, max);
+    left = left.subarray(b.length);
+    return b;
+  };
+  const take = async n => {
+    const list = [];
+    for (let got = 0; got < n;) { const b = await some(n - got); if (!b) { if (!got) return null; throw damaged(); } list.push(b); got += b.length; }
+    return Buffer.concat(list);
+  };
+  const skip = async n => { while (n > 0) { const b = await some(n); if (!b) throw damaged(); n -= b.length; } };
+  const made = new Map();
+  let next = {}, any = false;
+  try {
+    for (;;) {
+      const h = await take(512);
+      if (!h) { if (any) break; throw damaged(); }
+      if (h.every(c => !c)) { if (any) break; throw damaged(); }
+      const sum = h.reduce((n, c, i) => n + (i >= 148 && i < 156 ? 32 : c), 0);
+      if (number(h, 148, 8) !== sum) throw damaged();
+      any = true;
+      const kind = String.fromCharCode(h[156] || 48), size = next.size ?? number(h, 124, 12), pad = (512 - size % 512) % 512;
+      if (!(size >= 0)) throw damaged();
+      if ('xLKg'.includes(kind)) {
+        if (size > 1048576) throw damaged();
+        const b = size ? await take(size) : Buffer.alloc(0);
+        if (!b) throw damaged();
+        await skip(pad);
+        if (kind === 'x') Object.assign(next, pax(b));
+        else if (kind === 'L') next.path = text(b);
+        else if (kind === 'K') next.linkpath = text(b);
+        continue;
+      }
+      const prefix = h.toString('latin1', 257, 262) === 'ustar' && h[263] === 48 ? text(h.subarray(345, 500)) : '';
+      const name = next.path ?? (prefix ? prefix + '/' : '') + text(h.subarray(0, 100)), link = next.linkpath ?? text(h.subarray(157, 257));
+      next = {};
+      job.signal.throwIfAborted();
+      const to = inner(job, name);
+      if (kind === '5') { if (to) await fs.promises.mkdir(to, { recursive: true }); await skip(size + pad); continue; }
+      if (kind === '1' && to && made.has(link)) { const [out, p] = await create(to); await out.close(); await fs.promises.copyFile(made.get(link), p); continue; }
+      if (!'07'.includes(kind) || !to) { if (to) job.skipped++; await skip(size + pad); continue; }
+      const [out, p] = await create(to);
+      made.set(name, p);
+      try {
+        for (let n = size; n > 0;) { const b = await some(n); if (!b) throw damaged(); await writeAll(out, b); n -= b.length; }
+        const date = new Date(number(h, 136, 12) * 1000);
+        if (!isNaN(date)) await out.utimes(date, date).catch(() => {});
+      } finally { await out.close(); }
+      await skip(pad);
+    }
+  } finally { await it.return(); }
+}
+const text = b => { const i = b.indexOf(0); return zipName(i < 0 ? b : b.subarray(0, i)); };
+const number = (b, at, len) => b[at] & 0x80
+  ? b.subarray(at + 1, at + len).reduce((n, c) => n * 256 + c, 0)
+  : parseInt(b.toString('latin1', at, at + len).replace(/\0.*$/s, '').trim() || '0', 8);
+function pax(b) {
+  const o = {};
+  while (b.length) {
+    const sp = b.indexOf(32), n = +b.toString('latin1', 0, sp);
+    if (sp < 1 || !(n > sp)) throw damaged();
+    const [, k, v] = /^([^=]*)=(.*)$/s.exec(b.toString('utf8', sp + 1, n - 1)) ?? [];
+    if (k === 'size') o.size = +v; else if (k === 'path' || k === 'linkpath') o[k] = v;
+    b = b.subarray(n);
+  }
+  return o;
+}
+
+// ───────────────────────── Programas externos ─────────────────────────
+
+/** ¿Es una parte de un RAR partido? Lo dice su cabecera, aunque el nombre no lo diga. */
+async function isVolume(file) {
+  const fh = await fs.promises.open(file, 'r');
+  try {
+    const b = Buffer.alloc(4096), { bytesRead } = await fh.read(b, 0, 4096, 0);
+    let i = b.indexOf('Rar!\x1a\x07', 0, 'latin1');
+    if (i < 0 || i + 32 > bytesRead) return false;
+    if (b[i + 6] === 0) return !!(b.readUInt16LE(i + 10) & 1); // RAR 4
+    i += 12; // RAR 5: firma (8) y CRC (4)
+    const vint = () => { let v = 0, s = 0, c; do { c = b[i++]; v += (c & 127) * 2 ** s; s += 7; } while (c & 128 && s < 63); return v; };
+    vint();
+    const type = vint(), flags = vint();
+    if (type !== 1) return false; // 4 = cabeceras cifradas
+    if (flags & 1) vint();
+    if (flags & 2) vint();
+    return !!(vint() & 1);
+  } finally { await fh.close(); }
+}
+
+const files = (...p) => [process.env.ProgramFiles, process.env.ProgramW6432, process.env['ProgramFiles(x86)']].filter(Boolean).map(d => path.join(d, ...p));
+const system = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+const TOOLS = {
+  // Las versiones anteriores dejaban que un archivo preparado escribiera fuera de su carpeta.
+  unrar: { at: WIN ? files('WinRAR', 'UnRAR.exe') : ['unrar'], version: /UNRAR\s+(\d+\.\d+)/i, min: WIN ? 7.13 : 6.12 },
+  '7z': { at: WIN ? files('7-Zip', '7z.exe') : ['7zz', '7z'], version: /7-Zip.*?\s(\d+\.\d+)/i, min: 25.01 },
+  tar: { at: WIN ? [system] : ['bsdtar'] },
+  gnu: { at: ['tar'] },
+};
+const ORDER = { rar: ['unrar', '7z', 'tar'], '7z': ['7z', 'tar'], zip: ['7z', 'tar'], tar: WIN ? ['tar'] : ['gnu'] };
+
+/** Programas instalados que saben abrir ese formato, del mejor al peor: [{ id, exe }]. */
+async function findTools(kind) {
+  const found = [];
+  for (const id of ORDER[kind]) for (const exe of TOOLS[id].at) {
+    if (WIN && !fs.existsSync(exe)) continue;
+    const { version, min } = TOOLS[id];
+    const r = await run(exe, version ? [] : ['--version'], {}).catch(() => null);
+    if (!r || (version && !(+version.exec(r.out)?.[1] >= min))) continue;
+    found.push({ id, exe });
+    break;
+  }
+  return found;
+}
+
+function run(exe, args, { cwd, signal, input = 'ignore', onText }) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(exe, args, { cwd, windowsHide: true, stdio: [input, 'pipe', 'pipe'], signal });
+    let out = '', err = '';
+    p.stdout.on('data', b => { out = (out + b).slice(-4000); onText?.(out); });
+    p.stderr.on('data', b => { err = (err + b).slice(-4000); });
+    p.on('error', e => { if (!signal?.aborted) reject(e); });
+    p.on('close', code => signal?.aborted ? reject(signal.reason) : resolve({ code, out, err }));
+  });
+}
+
+async function byTool(job, kind, volume = false) {
+  // El tar del sistema da por bueno un RAR partido aunque solo saque una parte.
+  const list = (await job.tools(kind)).filter(t => !(volume && t.id === 'tar'));
+  if (!list.length) throw new ExtractError('Para abrir este formato hace falta 7-Zip 25.01 o posterior: instálalo y vuelve a intentarlo', 'tool');
+  let first;
+  for (const [i, tool] of list.entries()) {
+    if (i) { await dropTemp(job.tmp); await fs.promises.mkdir(job.tmp); }
+    try { return await use(job, tool, volume); } catch (e) {
+      if (job.signal.aborted || e.code === 'password' || e.code === 'parts' || e.code === 'full') throw e;
+      first ??= e;
+    }
+  }
+  throw first;
+}
+
+async function use(job, { id, exe }, volume) {
+  const { file, tmp, signal } = job;
+  const onText = s => { const n = /(\d{1,3})%[^%]*$/.exec(s)?.[1]; if (n) job.progress(Math.min(100, +n) / 100); };
+  const missing = () => new ExtractError('Falta alguna parte de este archivo comprimido', 'parts');
+  let code;
+  if (id === 'unrar') {
+    ({ code } = await run(exe, ['x', '-idcdn', '-p-', '-ol-', '-o-', '-y', '--', file, tmp + path.sep], { signal, onText }));
+    if (!code) return;
+    if (code === 11) throw locked();
+    if (code === 5) throw full();
+    if (code === 6 && volume) throw missing();
+    throw damaged();
+  }
+  if (id === '7z') {
+    const r = await run(exe, ['x', '-y', '-p', '-bsp1', '-bso0', '-bse2', '-o' + tmp, '--', file], { signal, onText });
+    if (!r.code) return;
+    if (/encrypted|wrong password/i.test(r.err)) throw locked();
+    if (/missing volume|unexpected end/i.test(r.err) && volume) throw missing();
+    throw damaged();
+  }
+  // Por la entrada estándar: el tar de Windows no abre rutas con letras de otros alfabetos.
+  const fh = await fs.promises.open(file, 'r');
+  try {
+    const gnu = id === 'gnu', squeeze = /bz2?$/i.test(file) ? ['-j'] : /xz$/i.test(file) ? ['-J'] : /zst$/i.test(file) ? ['--zstd'] : /gz$/i.test(file) ? ['-z'] : [];
+    const r = await run(exe, gnu ? ['-x', ...squeeze, '--no-same-owner', '-f', '-'] : ['-xf', '-'], { cwd: tmp, signal, input: fh.fd });
+    if (/encrypt|passphrase/i.test(r.err)) throw locked();
+    if (gnu && r.code) throw damaged();
+    if (r.code || (!gnu && r.err.trim())) throw new ExtractError('El archivo está dañado o hace falta 7-Zip 25.01 o posterior para abrirlo', 'tool');
+  } finally { await fh.close(); }
+}

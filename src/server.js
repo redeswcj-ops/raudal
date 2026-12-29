@@ -18,7 +18,7 @@ import { isVideo } from './manifest.js';
 import { lookVideo, videoName } from './video.js';
 import { categoryOf, isHttp, isLink, isMagnet, nameFromHeaders, nameFromUrl, parseUrls, safeName } from './util.js';
 
-export const VERSION = '0.13.0';
+export const VERSION = '0.14.0';
 export const PORT = Number(process.env.ADM_PORT) || 17890;
 // La carpeta y el identificador de /api/ping conservan el nombre anterior: así siguen valiendo los datos guardados.
 export const DATA = process.env.ADM_DATA || (process.platform === 'win32'
@@ -192,7 +192,9 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
             if (!mgr.items.has(d.id)) continue; // pudo quitarse entretanto
             if (action === 'pause' && ['active', 'queued'].includes(d.state)) await mgr.pause(d.id);
             if (action === 'resume' && d.state === 'paused') mgr.resume(d.id);
-            if (action === 'clear' && d.state === 'done') await mgr.remove(d.id, false);
+            if (action === 'extract' && d.unpack?.state === 'offer') mgr.extract(d.id);
+            if (action === 'extract-skip' && d.unpack?.state === 'offer') await mgr.skipExtract(d.id);
+            if (action === 'clear' && d.state === 'done' && !['queued', 'running'].includes(d.unpack?.state)) await mgr.remove(d.id, false);
           }
         });
       }
@@ -204,6 +206,12 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
         case 'remove': return mgr.remove(id, b.deleteFile === true);
         case 'update': return mgr.update(id, b);
         case 'report': return { text: report({ mgr, version: VERSION, item: mgr.get(id) }) };
+        case 'extract': return mgr.extract(id);
+        case 'extract-skip': return mgr.skipExtract(id);
+        case 'extracted':
+          if (!d.unpack?.path) throw new Error('El archivo todavía no está listo');
+          if (!fs.existsSync(d.unpack.path) && !d.unpack.deleted) { await mgr.forgetExtract(id); throw new Error('Los archivos ya no están ahí. Puedes descomprimirlo otra vez.'); }
+          return reveal(d.unpack.path, fs.existsSync(d.unpack.path) && fs.statSync(d.unpack.path).isFile());
         case 'await': mgr.awaiting = mgr.awaiting === id ? null : id; return;
         case 'open': case 'folder':
           if (!d.path || (action === 'open' && d.state !== 'done')) throw new Error('El archivo todavía no está listo');

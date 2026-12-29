@@ -93,6 +93,7 @@ public final class Pantalla extends Activity {
     private void refrescar() {
         mostrarNovedad();
         List<Gestor.Descarga> datos = g.lista();
+        ofrecerZip(datos);
         StringBuilder s = new StringBuilder();
         for (Gestor.Descarga d : datos) s.append(d.id).append(d.fase).append(d.estado.nombre).append(detalle(d)).append('\n');
         if (s.toString().equals(visto)) return; // sin cambios no se molesta al lector de pantalla
@@ -100,6 +101,51 @@ public final class Pantalla extends Activity {
         filas.datos = datos;
         filas.notifyDataSetChanged();
         findViewById(R.id.vacio).setVisibility(filas.datos.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    private AlertDialog pregunta;
+    /** Con el ajuste «Preguntar», al terminar un ZIP o al volver a la app. */
+    private void ofrecerZip(List<Gestor.Descarga> datos) {
+        if (pregunta != null && pregunta.isShowing() || !hasWindowFocus()) return;
+        List<Gestor.Descarga> z = new ArrayList<>();
+        for (Gestor.Descarga d : datos) if (d.zip == Gestor.Zip.OFRECER) z.add(d);
+        if (z.isEmpty()) return;
+        pregunta = mostrar(new AlertDialog.Builder(this).setCancelable(false)
+            .setMessage(z.size() == 1 ? getString(R.string.zip_pregunta, z.get(0).estado.nombre) : getString(R.string.zip_pregunta_varios, z.size()))
+            .setNegativeButton(R.string.ahora_no, (x, w) -> { for (Gestor.Descarga d : z) g.dejarZip(d); })
+            .setPositiveButton(R.string.descomprimir, (x, w) -> { for (Gestor.Descarga d : z) g.descomprimir(d); }));
+    }
+
+    private static boolean enZip(Gestor.Descarga d) { return d.zip == Gestor.Zip.ESPERA || d.zip == Gestor.Zip.ABRIENDO; }
+    /** Lo que el lector propio no abre (con contraseña, otro método) puede abrirlo otra app. */
+    private static boolean otraApp(Gestor.Descarga d) {
+        return d.zip == Gestor.Zip.ERROR && d.fallo != Comprimido.Fallo.Tipo.ESPACIO && d.fallo != Comprimido.Fallo.Tipo.DISCO;
+    }
+    private int boton(Gestor.Descarga d) {
+        if (d.fase == Gestor.Fase.LISTA) return !d.esZip() || otraApp(d) ? R.string.abrir : enZip(d) ? R.string.cancelar : d.zip == Gestor.Zip.HECHO ? R.string.ver_archivos : R.string.descomprimir;
+        return d.fase == Gestor.Fase.COLA || d.fase == Gestor.Fase.BAJANDO ? R.string.pausar : esPagina(d) ? R.string.buscar_archivos : R.string.reanudar;
+    }
+
+    /** Si dentro solo había un archivo se abre; si no, se enseña la carpeta. */
+    private void verArchivos(Gestor.Descarga d) {
+        String nombre = "Raudal/" + d.carpeta;
+        Uri u = d.unico.isEmpty() ? android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download/" + nombre) : Uri.parse(d.unico);
+        try {
+            String tipo = d.unico.isEmpty() ? android.provider.DocumentsContract.Document.MIME_TYPE_DIR : getContentResolver().getType(u);
+            if ("application/vnd.android.package-archive".equals(tipo)) { avisar(R.string.abrir_apk); return; }
+            startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u, tipo).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        } catch (ActivityNotFoundException | SecurityException x) { Toast.makeText(this, getString(R.string.zip_hecho, nombre), Toast.LENGTH_LONG).show(); }
+    }
+
+    private String detalleZip(Gestor.Descarga d) {
+        switch (d.zip) {
+            case ESPERA: return getString(R.string.zip_espera);
+            case ABRIENDO: return getString(R.string.descomprimiendo, d.avance);
+            case HECHO: return getString(R.string.zip_hecho, "Raudal/" + d.carpeta);
+            case ERROR: return getString(d.fallo == Comprimido.Fallo.Tipo.CLAVE ? R.string.zip_clave : d.fallo == Comprimido.Fallo.Tipo.DANADO ? R.string.zip_danado : d.fallo == Comprimido.Fallo.Tipo.PELIGRO ? R.string.zip_peligro
+                : d.fallo == Comprimido.Fallo.Tipo.FORMATO ? R.string.zip_formato : d.fallo == Comprimido.Fallo.Tipo.ESPACIO ? R.string.zip_espacio : R.string.zip_disco);
+            default: return getString(R.string.completada);
+        }
     }
 
     private static boolean esPagina(Gestor.Descarga d) {
@@ -304,6 +350,24 @@ public final class Pantalla extends Activity {
         NumberPicker conexiones = numero(l, R.string.conexiones, 16, g.conexiones());
         NumberPicker simultaneas = numero(l, R.string.simultaneas, 5, g.simultaneas());
         Switch wifi = casilla(l, R.string.solo_wifi, g.soloWifi()), copiado = casilla(l, R.string.capturar_copiado, g.capturaCopiado()), novedades = casilla(l, R.string.avisar_novedad, g.avisaNovedades());
+        TextView al = new TextView(this);
+        al.setText(R.string.al_terminar_zip);
+        al.setTextSize(16);
+        al.setPadding(0, dp(12), 0, 0);
+        l.addView(al);
+        android.widget.RadioGroup zip = new android.widget.RadioGroup(this);
+        int[] modos = { R.string.zip_preguntar, R.string.zip_siempre, R.string.zip_nunca };
+        for (int i = 0; i < modos.length; i++) {
+            android.widget.RadioButton o = new android.widget.RadioButton(this);
+            o.setId(modos[i]);
+            o.setText(modos[i]);
+            o.setTextSize(16);
+            o.setMinHeight(dp(48));
+            zip.addView(o);
+        }
+        zip.check(modos[g.descomprimir()]);
+        l.addView(zip);
+        Switch borrar = casilla(l, R.string.zip_borrar, g.borraZip());
         if (!getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())) {
             TextView t = new TextView(this);
             t.setText(R.string.bateria);
@@ -327,7 +391,8 @@ public final class Pantalla extends Activity {
             .setPositiveButton(R.string.guardar, (d, w) -> {
                 conexiones.clearFocus();
                 simultaneas.clearFocus();
-                g.ajustar(conexiones.getValue(), simultaneas.getValue(), wifi.isChecked(), novedades.isChecked(), copiado.isChecked());
+                g.ajustar(conexiones.getValue(), simultaneas.getValue(), wifi.isChecked(), novedades.isChecked(), copiado.isChecked(),
+                    zip.getCheckedRadioButtonId() == modos[1] ? Gestor.SIEMPRE : zip.getCheckedRadioButtonId() == modos[2] ? Gestor.NUNCA : Gestor.PREGUNTAR, borrar.isChecked());
                 g.buscarNovedad();
                 refrescar();
             }));
@@ -351,7 +416,10 @@ public final class Pantalla extends Activity {
     private void accion(Gestor.Descarga d) {
         if (esPagina(d)) { buscar(d.estado.url, d); return; }
         switch (d.fase) {
-            case LISTA: abrir(d); break;
+            case LISTA:
+                int b = boton(d);
+                if (b == R.string.abrir) abrir(d); else if (b == R.string.cancelar) g.dejarZip(d); else if (b == R.string.ver_archivos) verArchivos(d); else g.descomprimir(d);
+                break;
             case COLA: case BAJANDO: g.pausar(d); break;
             default: g.reanudar(d);
         }
@@ -375,7 +443,7 @@ public final class Pantalla extends Activity {
         switch (d.fase) {
             case COLA: t.add(getString(g.hayRed() ? R.string.en_cola : g.soloWifi() ? R.string.esperando_wifi : R.string.esperando)); break;
             case PAUSADA: t.add(getString(R.string.pausada)); break;
-            case LISTA: t.add(getString(R.string.completada)); break;
+            case LISTA: t.add(detalleZip(d)); break;
             case ERROR: t.add(error(Motor.Fallo.Tipo.valueOf(d.error), d.codigo)); break;
             default:
                 int n = m == null ? 0 : m.activas();
@@ -422,12 +490,12 @@ public final class Pantalla extends Activity {
             ((TextView) v.findViewById(R.id.nombre)).setText(nombre);
             TextView t = v.findViewById(R.id.detalle);
             t.setText(detalle(d));
-            t.setTextColor(getColor(d.fase == Gestor.Fase.ERROR ? R.color.error : R.color.suave));
+            t.setTextColor(getColor(d.fase == Gestor.Fase.ERROR || d.zip == Gestor.Zip.ERROR ? R.color.error : R.color.suave));
             Barra barra = v.findViewById(R.id.barra);
             barra.setVisibility(d.fase == Gestor.Fase.LISTA ? View.GONE : View.VISIBLE);
             barra.poner(d.estado.copia(), d.estado.total);
             Button a = v.findViewById(R.id.accion);
-            a.setText(d.fase == Gestor.Fase.LISTA ? R.string.abrir : d.fase == Gestor.Fase.COLA || d.fase == Gestor.Fase.BAJANDO ? R.string.pausar : esPagina(d) ? R.string.buscar_archivos : R.string.reanudar);
+            a.setText(boton(d));
             a.setContentDescription(getString(R.string.boton_de, a.getText(), nombre)); // el lector de pantalla dice de qué descarga es
             a.setOnClickListener(x -> accion(d));
             View q = v.findViewById(R.id.quitar);
