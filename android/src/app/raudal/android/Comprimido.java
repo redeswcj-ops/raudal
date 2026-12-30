@@ -8,7 +8,9 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
@@ -16,6 +18,9 @@ import java.util.function.IntConsumer;
 import java.util.zip.CRC32;
 import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
+import javax.crypto.Cipher;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 /** Lector de archivos ZIP. No usa nada de Android para poder probarlo en el ordenador. */
 final class Comprimido {
@@ -29,7 +34,9 @@ final class Comprimido {
         /** Ruta ya limpia, separada por «/». */
         String ruta;
         long tamano, comprimido, crc, inicio;
-        int metodo;
+        int metodo, hora;
+        boolean cifrado, sinCrc;
+        int aes; // bytes de la clave, o 0 con el cifrado clásico
     }
 
     /** Crea el archivo de esa ruta. */
@@ -37,6 +44,8 @@ final class Comprimido {
 
     final List<Archivo> archivos = new ArrayList<>();
     long total;
+    private final List<Archivo> cifrados = new ArrayList<>();
+    private byte[] clave;
     private final FileChannel c;
 
     static boolean es(String nombre) { return nombre != null && nombre.toLowerCase(Locale.ROOT).endsWith(".zip"); }
@@ -69,6 +78,7 @@ final class Comprimido {
             if (sigue > d.limit()) throw new Fallo(Fallo.Tipo.DANADO);
             Archivo a = new Archivo();
             a.metodo = corto(d, q + 10);
+            a.hora = corto(d, q + 12);
             a.crc = largo(d, q + 16);
             a.comprimido = largo(d, q + 20);
             a.tamano = largo(d, q + 24);
@@ -81,12 +91,16 @@ final class Comprimido {
                     if (a.tamano == 0xffffffffL && v + 8 <= hasta) { a.tamano = d.getLong(v); v += 8; }
                     if (a.comprimido == 0xffffffffL && v + 8 <= hasta) { a.comprimido = d.getLong(v); v += 8; }
                     if (a.inicio == 0xffffffffL && v + 8 <= hasta) a.inicio = d.getLong(v);
+                } else if (id == 0x9901 && a.metodo == 99 && v + 7 <= hasta && d.get(v + 4) >= 1 && d.get(v + 4) <= 3) {
+                    a.aes = 8 + 8 * d.get(v + 4);
+                    a.metodo = corto(d, v + 5);
+                    a.sinCrc = corto(d, v) == 2;
                 }
                 e += 4 + t;
             }
             boolean enlace = (d.getInt(q + 38) >>> 16 & 0xf000) == 0xa000;
             q = sigue;
-            if ((marcas & 1) != 0) throw new Fallo(Fallo.Tipo.CLAVE);
+            if ((marcas & 0x2040) != 0) throw new Fallo(Fallo.Tipo.FORMATO); // cifrado de PKWARE
             String s = texto(nombre, (marcas & 0x800) != 0);
             if (s.endsWith("/") || s.endsWith("\\") || enlace) { limpia(s); continue; }
             if (a.metodo != 0 && a.metodo != 8) throw new Fallo(Fallo.Tipo.FORMATO);
@@ -96,6 +110,11 @@ final class Comprimido {
             if (a.ruta.isEmpty()) throw new Fallo(Fallo.Tipo.DANADO);
             if ((total += a.tamano) < 0) throw new Fallo(Fallo.Tipo.DANADO);
             archivos.add(a);
+            if ((marcas & 1) != 0) {
+                a.cifrado = true;
+                if ((marcas & 8) == 0) a.hora = (int) (a.crc >>> 16); // con qué se comprueba la contraseña
+                cifrados.add(a);
+            }
         }
         if (archivos.isEmpty()) throw new Fallo(Fallo.Tipo.DANADO);
     }
@@ -112,15 +131,127 @@ final class Comprimido {
         return una;
     }
 
+    boolean cifrado() { return !cifrados.isEmpty(); }
+
+    /** Prueba una contraseña con los primeros archivos cifrados, en las codificaciones con que pudo guardarse. */
+    boolean clave(String s) throws IOException {
+        List<byte[]> formas = new ArrayList<>();
+        formas.add(s.getBytes(StandardCharsets.UTF_8));
+        for (String n : new String[] { "ISO-8859-1", "IBM850" }) {
+            if (!Charset.isSupported(n) || !Charset.forName(n).newEncoder().canEncode(s)) continue;
+            byte[] b = s.getBytes(Charset.forName(n));
+            boolean esta = false;
+            for (byte[] f : formas) esta |= Arrays.equals(f, b);
+            if (!esta) formas.add(b);
+        }
+        for (byte[] f : formas) {
+            boolean bien = f.length > 0;
+            for (int i = 0; bien && i < Math.min(8, cifrados.size()); i++) bien = new Llave(cifrados.get(i), datos(cifrados.get(i)), f).sirve;
+            if (bien) { clave = f; return true; }
+        }
+        return false;
+    }
+
+    /** Descifra los datos de un archivo. */
+    private final class Llave {
+        boolean sirve;
+        long pos, largo;
+        private int a = 0x12345678, b = 0x23456789, c = 0x34567890;
+        private Cipher aes;
+        Mac suma;
+        private long bloque = 1;
+        private int usados = 16;
+        private final byte[] mascara = new byte[16];
+
+        Llave(Archivo f, long inicio, byte[] clave) throws IOException {
+            int sal = f.aes / 2, cabeza = f.aes == 0 ? 12 : sal + 2;
+            pos = inicio + cabeza;
+            largo = f.comprimido - cabeza - (f.aes == 0 ? 0 : 10);
+            if (largo < 0) throw new Fallo(Fallo.Tipo.DANADO);
+            byte[] h = new byte[cabeza];
+            leer(inicio, ByteBuffer.wrap(h));
+            if (f.aes == 0) {
+                for (byte x : clave) mezcla(x);
+                abre(h, 12);
+                sirve = (h[11] & 0xff) == f.hora >>> 8;
+                return;
+            }
+            try {
+                byte[] k = derivar(clave, Arrays.copyOf(h, sal), f.aes * 2 + 2);
+                sirve = k[f.aes * 2] == h[sal] && k[f.aes * 2 + 1] == h[sal + 1];
+                aes = Cipher.getInstance("AES/ECB/NoPadding");
+                aes.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(k, 0, f.aes, "AES"));
+                suma = Mac.getInstance("HmacSHA1");
+                suma.init(new SecretKeySpec(k, f.aes, f.aes, "HmacSHA1"));
+            } catch (GeneralSecurityException x) { throw new IOException(x); }
+        }
+
+        private void mezcla(int n) {
+            a = CRC[(a ^ n) & 255] ^ a >>> 8;
+            b = (b + (a & 255)) * 134775813 + 1;
+            c = CRC[(c ^ b >>> 24) & 255] ^ c >>> 8;
+        }
+
+        void abre(byte[] d, int n) throws IOException {
+            if (aes == null) {
+                for (int i = 0; i < n; i++) {
+                    int k = c & 0xffff | 2;
+                    d[i] ^= (byte) (k * (k ^ 1) >>> 8);
+                    mezcla(d[i]);
+                }
+                return;
+            }
+            suma.update(d, 0, n);
+            try {
+                for (int i = 0; i < n; i++) {
+                    if (usados == 16) {
+                        byte[] m = new byte[16];
+                        for (int j = 0; j < 8; j++) m[j] = (byte) (bloque >>> 8 * j);
+                        bloque++;
+                        aes.update(m, 0, 16, mascara);
+                        usados = 0;
+                    }
+                    d[i] ^= mascara[usados++];
+                }
+            } catch (GeneralSecurityException x) { throw new IOException(x); }
+        }
+    }
+
+    private static final int[] CRC = new int[256];
+    static { for (int i = 0; i < 256; i++) { int n = i; for (int j = 0; j < 8; j++) n = (n & 1) != 0 ? n >>> 1 ^ 0xedb88320 : n >>> 1; CRC[i] = n; } }
+
+    /** PBKDF2 con HMAC-SHA1 y 1000 vueltas; el de Java no admite la contraseña en bytes. */
+    private static byte[] derivar(byte[] clave, byte[] sal, int n) throws GeneralSecurityException {
+        Mac m = Mac.getInstance("HmacSHA1");
+        m.init(new SecretKeySpec(clave, "HmacSHA1"));
+        byte[] r = new byte[n];
+        for (int b = 1, p = 0; p < n; b++, p += 20) {
+            m.update(sal);
+            byte[] u = m.doFinal(new byte[] { 0, 0, 0, (byte) b }), t = u.clone();
+            for (int i = 1; i < 1000; i++) { u = m.doFinal(u); for (int j = 0; j < 20; j++) t[j] ^= u[j]; }
+            System.arraycopy(t, 0, r, p, Math.min(20, n - p));
+        }
+        return r;
+    }
+
+    private long datos(Archivo a) throws IOException {
+        ByteBuffer l = leer(a.inicio, 30);
+        if (l.getInt(0) != 0x04034b50) throw new Fallo(Fallo.Tipo.DANADO);
+        return a.inicio + 30 + corto(l, 26) + corto(l, 28);
+    }
+
     /** Escribe todos los archivos. Devuelve false si se canceló. */
     boolean sacar(Destino destino, IntConsumer avance, BooleanSupplier parar) throws IOException {
         long hecho = 0;
         byte[] entra = new byte[1 << 16], sale = new byte[1 << 17];
         for (Archivo a : archivos) {
             if (parar.getAsBoolean()) return false;
-            ByteBuffer l = leer(a.inicio, 30);
-            if (l.getInt(0) != 0x04034b50) throw new Fallo(Fallo.Tipo.DANADO);
-            long pos = a.inicio + 30 + corto(l, 26) + corto(l, 28), queda = a.comprimido, escrito = 0;
+            if (a.cifrado && clave == null) throw new Fallo(Fallo.Tipo.CLAVE);
+            long pos = datos(a), queda = a.comprimido, escrito = 0;
+            Llave k = a.cifrado ? new Llave(a, pos, clave) : null;
+            if (k != null) { if (!k.sirve) throw new Fallo(Fallo.Tipo.CLAVE); pos = k.pos; queda = k.largo; }
+            // El cifrado clásico acepta por azar una contraseña de cada 256: con pocos archivos no se puede asegurar que fuera la buena.
+            Fallo.Tipo mal = k != null && a.aes == 0 && cifrados.size() < 3 ? Fallo.Tipo.CLAVE : Fallo.Tipo.DANADO;
             CRC32 suma = new CRC32();
             Inflater z = a.metodo == 8 ? new Inflater(true) : null;
             try (OutputStream o = destino.crear(a.ruta)) {
@@ -130,8 +261,9 @@ final class Comprimido {
                     byte[] b = sale;
                     if (z == null || z.needsInput()) {
                         int m = (int) Math.min(queda, entra.length);
-                        if (m == 0) throw new Fallo(Fallo.Tipo.DANADO);
+                        if (m == 0) throw new Fallo(mal);
                         leer(pos, ByteBuffer.wrap(entra, 0, m));
+                        if (k != null) k.abre(entra, m);
                         pos += m; queda -= m;
                         if (z != null) z.setInput(entra, 0, m);
                         n = m; b = entra;
@@ -139,18 +271,23 @@ final class Comprimido {
                     if (z != null) {
                         b = sale;
                         n = z.inflate(sale);
-                        if (n == 0 && z.needsDictionary()) throw new Fallo(Fallo.Tipo.DANADO);
+                        if (n == 0 && z.needsDictionary()) throw new Fallo(mal);
                     }
-                    if ((escrito += n) > a.tamano) throw new Fallo(Fallo.Tipo.DANADO); // ocupa más de lo que dice
+                    if ((escrito += n) > a.tamano) throw new Fallo(mal); // ocupa más de lo que dice
                     suma.update(b, 0, n);
                     o.write(b, 0, n);
                     hecho += n;
                     avance.accept(total == 0 ? 100 : (int) (hecho * 100 / total));
                 }
             } catch (DataFormatException x) {
-                throw new Fallo(Fallo.Tipo.DANADO);
+                throw new Fallo(mal);
             } finally { if (z != null) z.end(); }
-            if (escrito != a.tamano || suma.getValue() != a.crc) throw new Fallo(Fallo.Tipo.DANADO);
+            if (escrito != a.tamano || (suma.getValue() != a.crc && !a.sinCrc)) throw new Fallo(mal);
+            if (k != null && k.suma != null) {
+                byte[] firma = new byte[10];
+                leer(k.pos + k.largo, ByteBuffer.wrap(firma));
+                if (queda != 0 || !Arrays.equals(firma, Arrays.copyOf(k.suma.doFinal(), 10))) throw new Fallo(Fallo.Tipo.DANADO);
+            }
         }
         return true;
     }

@@ -22,6 +22,7 @@ const PATHS = {
   pause: 'M9 6v12M15 6v12',
   play: 'M8 5.5v13L18.5 12z',
   clear: 'M4 7h11M4 12h7M4 17h5M13.5 16l2.5 2.5 5-5.5',
+  fold: 'M7 9.5l5 5 5-5',
   search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20',
 };
 export function icon(name) {

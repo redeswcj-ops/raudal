@@ -38,6 +38,7 @@ export const DEFAULTS = {
   antivirus: '',
   extract: 'ask', // al terminar de bajar un comprimido: 'ask', 'always' o 'never'
   extractDelete: false, // borrar el comprimido después de descomprimirlo
+  archivePasswords: [], // { password } de los comprimidos, primero la última que sirvió
   checkUpdates: true,
   clipboard: false, // capturar los enlaces que se copian: solo si se pide
   trusted: [], // orígenes de la extensión que el usuario ha permitido
@@ -54,6 +55,7 @@ export const DEFAULTS = {
 
 const PUBLIC = ['id', 'url', 'name', 'path', 'category', 'total', 'state', 'error', 'errorCode', 'queue', 'createdAt',
   'finishedAt', 'resumable', 'connections', 'limit', 'referrer', 'checksum', 'verified', 'percent', 'kind', 'scan', 'checkedAt', 'retryAt', 'unpack'];
+const MAX_PASSWORDS = 100;
 const MAX_TRIES = 40; // con esperas de hasta 15 minutos, unas 8 horas sin conexión
 
 export const isExtension = o => /^(moz-extension:\/\/[\da-f-]{36}|chrome-extension:\/\/[a-p]{32})$/.test(o ?? '');
@@ -69,6 +71,7 @@ export class Manager {
     fs.mkdirSync(dataDir, { recursive: true });
     const saved = readJson(path.join(dataDir, 'settings.json'), {}, vault);
     this.settings = { ...structuredClone(DEFAULTS), ...saved, quota: { ...DEFAULTS.quota, ...saved.quota }, providers: structuredClone(DEFAULTS.providers) };
+    this.settings.archivePasswords = this.settings.archivePasswords.filter(p => p?.password); // sin las que no se pudieron descifrar
     if (saved.schedule) { // v0.1 tenía un único horario
       if (!saved.queues) Object.assign(this.settings.queues[0], saved.schedule);
       delete this.settings.schedule;
@@ -197,11 +200,25 @@ export class Manager {
     const { base } = partOf(path.basename(d.path)), dir = path.dirname(d.path);
     return [...this.items.values()].filter(({ d: o }) => partOf(o.path ? path.basename(o.path) : o.name || nameFromUrl(o.url))?.base === base && (!o.path || path.dirname(o.path) === dir));
   }
-  extract(id) {
-    const { d } = this.get(id);
+  /** `password` es para este archivo; con `remember`, si sirve se guarda para los siguientes. */
+  extract(id, { password, remember } = {}) {
+    const x = this.get(id), { d } = x;
     if (d.state !== 'done' || !canExtract(path.basename(d.path))) throw new Error('Ese archivo no se puede descomprimir');
-    if (!['queued', 'running'].includes(d.unpack?.state)) d.unpack = { state: 'queued' };
+    if (!['queued', 'running'].includes(d.unpack?.state)) {
+      d.unpack = { state: 'queued' };
+      x.key = password ? { password: line(password).slice(0, 200), remember: !!remember } : null; // solo en memoria: nunca en la lista
+    }
     this.save(); this.tick();
+  }
+  /** Con una contraseña nueva se vuelven a intentar los que esperaban una. */
+  #retryLocked() {
+    for (const y of this.items.values()) if (y.d.state === 'done' && y.d.unpack?.state === 'error' && y.d.unpack.code === 'password') this.extract(y.d.id);
+  }
+  #keepPassword(password) {
+    const s = this.settings;
+    if (s.archivePasswords[0]?.password === password) return;
+    s.archivePasswords = [{ password }, ...s.archivePasswords.filter(p => p.password !== password)].slice(0, MAX_PASSWORDS);
+    this.#writeSettings();
   }
   /** Detiene la descompresión o descarta la propuesta. */
   async skipExtract(id) {
@@ -226,8 +243,12 @@ export class Manager {
     const progress = n => { const percent = Math.floor(n * 100); if (percent !== d.unpack.percent) d.unpack = { ...d.unpack, percent }; };
     const work = async () => {
       try {
-        const r = await (this.ctx.extract ?? extract)(d.path, { tmp, signal: ctl.signal, progress });
+        const saved = this.settings.archivePasswords.map(p => p.password);
+        const { password, ...r } = await (this.ctx.extract ?? extract)(d.path, { tmp, signal: ctl.signal, progress, password: x.key?.password, saved });
+        if (password && (x.key?.remember || saved.includes(password))) this.#keepPassword(password);
+        x.key = null;
         d.unpack = { state: 'done', ...r };
+        if (password && !saved.includes(password) && this.settings.archivePasswords[0]?.password === password) this.#retryLocked();
         if (this.settings.extractDelete && !this.settings.queues.some(q => q.id === d.queue && q.syncHours)) {
           const own = partOf(path.basename(d.path)) ? this.#parts(d).filter(y => y.d.state === 'done') : [x];
           for (const y of own) await fs.promises.rm(y.d.path, { force: true });
@@ -235,7 +256,7 @@ export class Manager {
         }
       } catch (e) {
         if (ctl.signal.aborted) d.unpack = { state: 'queued' };
-        else if (d.unpack.state !== 'done') d.unpack = { state: 'error', error: friendly(e), code: e.code };
+        else if (d.unpack.state !== 'done') { d.unpack = { state: 'error', error: friendly(e), code: e.code }; x.key = null; }
       }
       x.unpacking = null;
       if (this.closed) return;
@@ -275,6 +296,11 @@ export class Manager {
     if (o.ffmpeg != null) s.ffmpeg = String(o.ffmpeg);
     if (o.antivirus != null) s.antivirus = o.antivirus === 'defender' ? 'defender' : '';
     if (o.extract != null) s.extract = ['always', 'never'].includes(o.extract) ? o.extract : 'ask';
+    if (o.forgetPasswords) s.archivePasswords = [];
+    if (o.addPasswords) {
+      const list = String(o.addPasswords).split(/\r?\n/).map(p => p.trim().slice(0, 200)).filter(Boolean);
+      s.archivePasswords = [...new Set([...list, ...s.archivePasswords.map(p => p.password)])].slice(0, MAX_PASSWORDS).map(password => ({ password }));
+    }
     if (o.language != null) s.language = /^[a-z]{2}$/.test(o.language) ? o.language : '';
     if (o.quota) s.quota = { mb: clamp(o.quota.mb, 0, 1e9), hours: clamp(o.quota.hours, 1, 720) };
     if (o.trusted) s.trusted = o.trusted.filter(isExtension).slice(0, 20);
@@ -309,6 +335,7 @@ export class Manager {
     }
     this.#writeSettings();
     if (o.logins || o.providers) this.vault.lost = false; // el usuario ya las ha revisado
+    if (o.addPasswords) this.#retryLocked();
     this.tick();
   }
 
@@ -317,6 +344,7 @@ export class Manager {
   publicSettings() {
     const s = structuredClone(this.settings);
     delete s.remote;
+    s.archivePasswords = s.archivePasswords.length; // solo cuántas hay
     for (const p of Object.values(s.providers)) { p.hasPassword = !!p.password; delete p.password; }
     for (const l of s.logins) { l.hasPassword = !!l.password; delete l.password; }
     return s;

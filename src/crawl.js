@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { open } from './net.js';
+import { HttpError, isCheck, open } from './net.js';
 import { categoryOf, isHttp } from './util.js';
 import { isVideo } from './manifest.js';
 
@@ -50,6 +50,7 @@ export function robotsRules(text) {
 /** Contenido de una página; html es null si la dirección lleva a otra cosa. */
 export async function text(url, net, signal) {
   const r = await open(url, { ...net, signal, headers: { 'User-Agent': AGENT, ...net?.headers } });
+  if (isCheck(r.res.headers)) { r.res.destroy(); throw new HttpError(r.res.statusCode, r.res.headers); }
   if (r.res.statusCode !== 200) { r.res.destroy(); throw Object.assign(new Error('La página respondió HTTP ' + r.res.statusCode), { status: r.res.statusCode }); }
   if (!/html|text\/plain|^$/.test(r.res.headers['content-type'] ?? '')) { r.res.destroy(); return { url: r.url, html: null }; }
   let html = '';

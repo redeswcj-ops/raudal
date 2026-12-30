@@ -15,6 +15,7 @@ test('la interfaz y los mensajes del servicio están traducidos', () => {
   add(app, /\], '([^']+)', (?:async )?f? ?=>/g);
   add(read('public/index.html').replace(/<head>[\s\S]*<\/head>/, ''), />\s*([^<>\s][^<>]*?)\s*</g);
   add(read('public/index.html'), /(?:placeholder|title|aria-label)="([^"]+)"/g);
+  add(read('public/orden.js').split('\n').filter(l => /^const [A-Z]+ = /.test(l)).join('\n'), /'([^']+)'/g);
   const mando = read('web/public/mando/mando.js');
   add(mando, /\b(?:t|b|nota|otraVez|Error)\('((?:[^'\\]|\\.)+)'/g);
   add(mando, /(?:estado = |\? |: |\|\| )'([A-Z¿][^']{4,})'/g);
@@ -28,7 +29,7 @@ test('la interfaz y los mensajes del servicio están traducidos', () => {
     }
   for (const m of (read('src/providers/qbittorrent.js') + read('src/providers/aria2.js')).matchAll(/[?] '([^']{12,})' : '([^']+)'/g)) for (const k of m.slice(1)) if (!k.endsWith(': ')) keys.add(k);
   // Textos que no nacen dentro de un Error.
-  for (const m of read('src/download.js').matchAll(/(?:^const [A-Z_]+ = |\b[A-Z][A-Z_]+: |return )'([^']{12,})'/gm)) keys.add(m[1]);
+  for (const m of (read('src/download.js') + read('src/net.js')).matchAll(/(?:^const [A-Z_]+ = |\b[A-Z][A-Z_]+: |return )'([^']{12,})'/gm)) keys.add(m[1]);
   for (const m of read('src/download.js').matchAll(/return `([^`]{12,})`/g)) { let i = 0; keys.add(m[1].replace(/\$\{[^}]*\}/g, () => `{${i++}}`)); }
   for (const m of /const CODES = .*/.exec(read('src/curl.js'))[0].matchAll(/'([^']+)'/g)) keys.add(m[1]);
   const missing = {};

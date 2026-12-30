@@ -146,6 +146,7 @@ test('la página del mando usa las mismas copias que el programa', () => {
   const raiz = path.join(import.meta.dirname, '..'), igual = (a, b) => assert.equal(fs.readFileSync(path.join(raiz, b), 'utf8'), fs.readFileSync(path.join(raiz, a), 'utf8'), `copia ${a} en ${b}`);
   igual('src/enlace.js', 'web/public/mando/enlace.js');
   igual('public/i18n.js', 'web/public/mando/i18n.js');
+  igual('public/orden.js', 'web/public/mando/orden.js');
 });
 
 test('el código QR no cambia', () => { // comprobado con un lector independiente (jsQR)

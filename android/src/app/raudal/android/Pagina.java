@@ -81,6 +81,7 @@ final class Pagina {
                     u = v;
                     continue;
                 }
+                if (Motor.comprobacion(c)) throw new Motor.Fallo(Motor.Fallo.Tipo.COMPROBAR, codigo, "El sitio pide una comprobación");
                 if (codigo != 200) throw new Motor.Fallo(Motor.Fallo.Tipo.SERVIDOR, codigo, "HTTP " + codigo);
                 try (InputStream e = c.getInputStream()) { return new Leida(leer(e), u); }
             } finally { c.disconnect(); }

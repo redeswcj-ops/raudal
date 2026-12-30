@@ -496,6 +496,7 @@ const MESSAGES = {
 
 export function friendly(e) {
   const s = e.status;
+  if (e.code === 'check') return e.message;
   if (s === 401) return 'El servidor exige usuario y contraseña. Añádelos en «Sitios con contraseña».';
   if (s === 403 || s === 410) return `El servidor respondió HTTP ${s}: el enlace caducó o exige iniciar sesión. Usa «Renovar enlace».`;
   if (s === 404) return 'El archivo ya no existe en el servidor (HTTP 404). Busca un enlace nuevo en la página de origen.';

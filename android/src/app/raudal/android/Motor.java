@@ -26,7 +26,7 @@ final class Motor {
     private static final int INTENTOS = 6;
 
     static final class Fallo extends IOException {
-        enum Tipo { RED, SERVIDOR, CAMBIADO, INSEGURO, DISCO, PAGINA, NEGADO }
+        enum Tipo { RED, SERVIDOR, CAMBIADO, INSEGURO, DISCO, PAGINA, NEGADO, COMPROBAR }
         final Tipo tipo;
         final int codigo;
         Fallo(Tipo tipo, int codigo, String texto) { super(texto); this.tipo = tipo; this.codigo = codigo; }
@@ -205,7 +205,7 @@ final class Motor {
             } else if (codigo == 200) {
                 total = c.getContentLengthLong();
             } else {
-                throw error(codigo);
+                throw error(c, codigo);
             }
             if (codigo < 300 && pagina(c)) throw new Fallo(directa != null ? Fallo.Tipo.NEGADO : Fallo.Tipo.PAGINA, codigo, "Página web en lugar del archivo");
             String validador = validador(c);
@@ -238,7 +238,11 @@ final class Motor {
         return aMedias || !new URL(e.url).getPath().matches("(?i).*\\.[xs]?html?");
     }
 
-    private static IOException error(int codigo) {
+    /** ¿Es una comprobación de Cloudflare? Solo la resuelve una persona en su navegador. */
+    static boolean comprobacion(HttpURLConnection c) { return "challenge".equals(c.getHeaderField("Cf-Mitigated")); }
+
+    private static IOException error(HttpURLConnection c, int codigo) {
+        if (comprobacion(c)) return new Fallo(Fallo.Tipo.COMPROBAR, codigo, "El sitio pide una comprobación");
         if (codigo == 429 || codigo == 408 || codigo >= 500) return new Rechazo(codigo);
         return new Fallo(Fallo.Tipo.SERVIDOR, codigo, "HTTP " + codigo);
     }
@@ -344,7 +348,7 @@ final class Motor {
                 synchronized (p) { p.pos = 0; }
                 c = abrir(urlFinal, null, null);
                 int codigo = c.getResponseCode();
-                if (codigo != 200) { cerrar(c); throw error(codigo); }
+                if (codigo != 200) { IOException x = error(c, codigo); cerrar(c); throw x; }
             }
         }
         try (InputStream in = c.getInputStream()) {
@@ -390,7 +394,7 @@ final class Motor {
             // Un 200 con el mismo archivo solo indica que esta conexión no admite rangos.
             if (codigo == 200 && c.getContentLengthLong() == e.total && validador(c).equals(e.validador)) throw new Rechazo(codigo);
             if (codigo == 200 || codigo == 412 || codigo == 416) throw new Fallo(Fallo.Tipo.CAMBIADO, codigo, "El archivo ha cambiado");
-            throw error(codigo);
+            throw error(c, codigo);
         } catch (IOException x) {
             cerrar(c);
             throw x;

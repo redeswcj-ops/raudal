@@ -4,6 +4,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { pipeline } from 'node:stream/promises';
+import { promisify } from 'node:util';
 import { isBusy, safeName } from './util.js';
 
 const WIN = process.platform === 'win32';
@@ -16,7 +17,7 @@ export class ExtractError extends Error {
   constructor(message, code) { super(message); this.code = code; }
 }
 const damaged = () => new ExtractError('El archivo comprimido está dañado o incompleto', 'corrupt');
-const locked = () => new ExtractError('El archivo pide una contraseña: ábrelo con 7-Zip o WinRAR', 'password');
+const locked = () => new ExtractError('El archivo pide una contraseña', 'password');
 const full = () => new ExtractError('No hay espacio suficiente en el disco para descomprimirlo', 'full');
 
 /** De un RAR en varias partes, su nombre común y el número: { base, n }. */
@@ -46,10 +47,11 @@ async function unlock(dir) {
 }
 
 /**
- * Descomprime `file` junto a él y devuelve { path, files, skipped }.
+ * Descomprime `file` junto a él y devuelve { path, files, skipped, password }.
+ * Si pide contraseña prueba `password`, la que ha escrito el usuario, y después las de `saved`; devuelve la que sirvió.
  * `tools` permite sustituir los programas externos en las pruebas.
  */
-export async function extract(file, { tmp = tempFor(file), signal, progress = () => {}, tools = findTools } = {}) {
+export async function extract(file, { tmp = tempFor(file), signal, progress = () => {}, tools = findTools, password, saved = [] } = {}) {
   const name = path.basename(file), type = KIND.exec(name)?.[1].toLowerCase();
   if (!type) throw damaged();
   if (!fs.existsSync(file)) throw new ExtractError('El archivo ya no está en su carpeta', 'missing');
@@ -60,16 +62,28 @@ export async function extract(file, { tmp = tempFor(file), signal, progress = ()
   try {
     await fs.promises.mkdir(tmp);
     const base = name.replace(KIND, '').replace(/\.part\d+$/i, '') || 'descarga';
-    if (type === 'zip') await unzip(job);
-    else if (type === 'gz') await gunzip(job, safeName(base));
-    else if (type === 'rar') await byTool(job, 'rar', await isVolume(file));
-    else if (type === '7z') await byTool(job, '7z');
-    else if (WIN && /^(tar|tgz|tar\.gz|tzst|tar\.zst)$/.test(type)) await untar(job, type);
-    else await byTool(job, 'tar');
+    const open = async () => {
+      if (type === 'zip') await unzip(job);
+      else if (type === 'gz') await gunzip(job, safeName(base));
+      else if (type === 'rar') await byTool(job, 'rar', !!partOf(name) || await isVolume(file));
+      else if (type === '7z') await byTool(job, '7z');
+      else if (WIN && /^(tar|tgz|tar\.gz|tzst|tar\.zst)$/.test(type)) await untar(job, type);
+      else await byTool(job, 'tar');
+    };
+    for (const left = [...new Set([password, password?.trim(), ...saved].filter(Boolean))]; ;) {
+      try { await open(); break; } catch (e) {
+        if (e.code !== 'password' || job.signal.aborted) throw e;
+        if (!left.length) throw password ? new ExtractError('La contraseña no es correcta', 'password') : e;
+        job.password = left.shift();
+        job.skipped = 0;
+        await dropTemp(tmp);
+        await fs.promises.mkdir(tmp);
+      }
+    }
     job.signal.throwIfAborted();
     const files = await check(job);
     if (!files) throw damaged();
-    return { path: await publish(tmp, path.dirname(file), safeName(base)), files, skipped: job.skipped };
+    return { path: await publish(tmp, path.dirname(file), safeName(base)), files, skipped: job.skipped, password: job.password };
   } catch (e) {
     if (watch.signal.aborted && !signal?.aborted) throw full();
     if (signal?.aborted) throw signal.reason;
@@ -194,7 +208,7 @@ async function zipIndex(fh) {
     const [n, m, k] = [28, 30, 32].map(o => c.readUInt16LE(p + o));
     if (p + 46 + n + m + k > c.length) throw damaged();
     const e = {
-      host: c[p + 5], flags: c.readUInt16LE(p + 8), method: c.readUInt16LE(p + 10), date: dosDate(c.readUInt16LE(p + 14), c.readUInt16LE(p + 12)),
+      host: c[p + 5], flags: c.readUInt16LE(p + 8), method: c.readUInt16LE(p + 10), time: c[p + 13], date: dosDate(c.readUInt16LE(p + 14), c.readUInt16LE(p + 12)),
       crc: c.readUInt32LE(p + 16), packed: c.readUInt32LE(p + 20), size: c.readUInt32LE(p + 24), mode: c.readUInt32LE(p + 38) >>> 16, at: c.readUInt32LE(p + 42),
       name: zipName(c.subarray(p + 46, p + 46 + n)),
     };
@@ -204,10 +218,16 @@ async function zipIndex(fh) {
         let o = 0;
         for (const f of ['size', 'packed', 'at']) if (e[f] === 0xffffffff) { if (o + 8 > v.length) throw damaged(); e[f] = Number(v.readBigUInt64LE(o)); o += 8; }
       } else if (id === 0x7075 && v[0] === 1 && !(e.flags & 0x800) && v.length > 5 && v.readUInt32LE(1) === zlib.crc32(c.subarray(p + 46, p + 46 + n))) e.name = zipName(v.subarray(5));
+      else if (id === 0x9901 && e.method === 99 && v.length >= 7 && v[4] >= 1 && v[4] <= 3) {
+        e.aes = 8 + 8 * v[4]; // bytes de la clave: 16, 24 o 32
+        e.method = v.readUInt16LE(5);
+        e.noCrc = v.readUInt16LE(0) === 2;
+      }
       x = x.subarray(4 + x.readUInt16LE(2));
     }
     e.at += shift;
-    if (e.flags & 1) throw locked();
+    if (e.flags & 1) e.locked = true;
+    if (e.flags & 0x2040) tool = true; // cifrado de PKWARE
     if (![0, 8, 93].includes(e.method)) tool = true;
     entries.push(e);
     p += 46 + n + m + k;
@@ -215,6 +235,71 @@ async function zipIndex(fh) {
   return { entries, tool };
 }
 const dosDate = (d, t) => new Date(1980 + (d >> 9), ((d >> 5) & 15) - 1, d & 31, t >> 11, (t >> 5) & 63, (t & 31) * 2);
+
+/** Una contraseña con acentos puede haberse guardado en varias codificaciones. */
+function spellings(password) {
+  const dos = Array.from(password, c => c.charCodeAt(0) < 128 ? c.charCodeAt(0) : CP850.indexOf(c) + 128);
+  const list = [Buffer.from(password), Buffer.from(password, 'latin1')];
+  if (!dos.includes(127)) list.push(Buffer.from(dos));
+  return list.filter((b, i) => list.findIndex(o => o.equals(b)) === i);
+}
+
+const CRC = Int32Array.from({ length: 256 }, (_, n) => { for (let i = 0; i < 8; i++) n = n & 1 ? (n >>> 1) ^ 0xedb88320 : n >>> 1; return n; });
+/** Cifrado clásico de ZIP: descifra cada bloque sobre sí mismo. */
+function zipCrypto(password) {
+  let a = 0x12345678, b = 0x23456789, c = 0x34567890;
+  const feed = n => {
+    a = CRC[(a ^ n) & 255] ^ (a >>> 8);
+    b = (Math.imul(b + (a & 255), 134775813) + 1) | 0;
+    c = CRC[(c ^ (b >>> 24)) & 255] ^ (c >>> 8);
+  };
+  for (const n of password) feed(n);
+  return data => {
+    for (let i = 0; i < data.length; i++) { const k = c | 2; feed(data[i] ^= (Math.imul(k & 0xffff, (k ^ 1) & 0xffff) >>> 8) & 255); }
+    return data;
+  };
+}
+/** Cifrado AES de WinZip, con el contador al revés de lo habitual. */
+function zipAes(key) {
+  const ecb = crypto.createCipheriv(`aes-${key.length * 8}-ecb`, key, null).setAutoPadding(false);
+  let n = 1;
+  return data => {
+    const mask = Buffer.alloc(Math.ceil(data.length / 16) * 16);
+    for (let i = 0; i < mask.length; i += 16, n++) { mask.writeUInt32LE(n % 2 ** 32, i); mask.writeUInt32LE(Math.floor(n / 2 ** 32), i + 4); }
+    const k = ecb.update(mask);
+    for (let i = 0; i < data.length; i++) data[i] ^= k[i];
+    return data;
+  };
+}
+const pbkdf2 = promisify(crypto.pbkdf2);
+
+/** Prepara la lectura de un archivo cifrado: { at, len, open, mac }, o null si la contraseña no es esa. */
+async function unseal(fh, e, at, password) {
+  if (!e.aes) {
+    if (e.packed < 12) throw damaged();
+    const open = zipCrypto(password), head = open(await readAt(fh, at, 12));
+    return head[11] === (e.flags & 8 ? e.time : e.crc >>> 24) ? { at: at + 12, len: e.packed - 12, open } : null;
+  }
+  const salt = e.aes / 2, len = e.packed - salt - 12;
+  if (len < 0) throw damaged();
+  const head = await readAt(fh, at, salt + 2), k = await pbkdf2(password, head.subarray(0, salt), 1000, e.aes * 2 + 2, 'sha1');
+  if (!k.subarray(-2).equals(head.subarray(salt))) return null;
+  return { at: at + salt + 2, len, open: zipAes(k.subarray(0, e.aes)), mac: crypto.createHmac('sha1', k.subarray(e.aes, e.aes * 2)) };
+}
+async function dataAt(fh, e) {
+  const h = await readAt(fh, e.at, 30);
+  if (h.readUInt32LE(0) !== 0x04034b50) throw damaged();
+  return e.at + 30 + h.readUInt16LE(26) + h.readUInt16LE(28);
+}
+/** La contraseña con la codificación que abre los primeros archivos cifrados. */
+async function rightKey(fh, sealed, password) {
+  if (password) for (const key of spellings(password)) {
+    let ok = true;
+    for (const e of sealed.slice(0, 8)) if (!(ok = !!await unseal(fh, e, await dataAt(fh, e), key))) break;
+    if (ok) return key;
+  }
+  throw locked();
+}
 
 async function unzip(job) {
   const fh = await fs.promises.open(job.file, 'r');
@@ -224,6 +309,8 @@ async function unzip(job) {
     if (!index.tool) {
       const total = index.entries.reduce((n, e) => n + e.size, 0);
       if (total + RESERVE > await free(job.tmp)) throw full();
+      const sealed = index.entries.filter(e => e.locked && !/[\\/]$/.test(e.name));
+      const key = sealed.length ? await rightKey(fh, sealed, job.password) : null;
       let done = 0;
       for (const e of index.entries) {
         job.signal.throwIfAborted();
@@ -232,12 +319,16 @@ async function unzip(job) {
         if (!to) continue;
         if (/[\\/]$/.test(e.name)) { await fs.promises.mkdir(to, { recursive: true }); continue; }
         if (e.host === 3 && (e.mode & 0o170000) === 0o120000) { job.skipped++; continue; }
-        const h = await readAt(fh, e.at, 30);
-        if (h.readUInt32LE(0) !== 0x04034b50) throw damaged();
-        const [out, p] = await create(to);
+        const at = await dataAt(fh, e), s = e.locked ? await unseal(fh, e, at, key) : null;
+        if (e.locked && !s) throw locked();
+        const [out] = await create(to);
         try {
           let size = 0, crc = 0;
-          const from = () => span(fh, e.at + 30 + h.readUInt16LE(26) + h.readUInt16LE(28), e.packed);
+          const from = async function* () {
+            if (!s) return yield* span(fh, at, e.packed);
+            for await (const b of span(fh, s.at, s.len)) { s.mac?.update(b); yield s.open(b); }
+            if (s.mac && !s.mac.digest().subarray(0, 10).equals(await readAt(fh, s.at + s.len, 10))) throw damaged();
+          };
           const step = e.method === 8 ? [zlib.createInflateRaw({ chunkSize: 262144 })] : e.method === 93 ? [zlib.createZstdDecompress({ chunkSize: 262144 })] : [];
           await pipeline(from, ...step, async src => {
             for await (const b of src) {
@@ -247,9 +338,13 @@ async function unzip(job) {
               job.progress((done += b.length) / total);
             }
           }, { signal: job.signal });
-          if (size !== e.size || crc !== e.crc) throw damaged();
+          if (size !== e.size || (crc !== e.crc && !e.noCrc)) throw damaged();
           if (!WIN && e.host === 3 && e.mode & 0o111) await out.chmod(0o755);
           if (!isNaN(e.date)) await out.utimes(e.date, e.date).catch(() => {});
+        } catch (x) {
+          // El cifrado clásico acepta por azar una contraseña de cada 256: con pocos archivos no se puede asegurar que fuera la buena.
+          if (s && !e.aes && sealed.length < 3 && (x.code === 'corrupt' || /^(Z_|ZSTD_)/.test(x.code))) throw locked();
+          throw x;
         } finally { await out.close(); }
       }
     }
@@ -395,9 +490,10 @@ async function findTools(kind) {
   return found;
 }
 
-function run(exe, args, { cwd, signal, input = 'ignore', onText }) {
+function run(exe, args, { cwd, signal, input = 'ignore', text, onText }) {
   return new Promise((resolve, reject) => {
-    const p = spawn(exe, args, { cwd, windowsHide: true, stdio: [input, 'pipe', 'pipe'], signal });
+    const p = spawn(exe, args, { cwd, windowsHide: true, stdio: [text == null ? input : 'pipe', 'pipe', 'pipe'], signal });
+    if (text != null) { p.stdin.on('error', () => {}); p.stdin.end(text); }
     let out = '', err = '';
     p.stdout.on('data', b => { out = (out + b).slice(-4000); onText?.(out); });
     p.stderr.on('data', b => { err = (err + b).slice(-4000); });
@@ -421,21 +517,29 @@ async function byTool(job, kind, volume = false) {
   throw first;
 }
 
+/** ¿Es un RAR de los antiguos? Esos no saben decir si la contraseña es la buena. */
+async function oldRar(file) {
+  const fh = await fs.promises.open(file, 'r');
+  try { return (await readAt(fh, 0, 7)).equals(Buffer.from('Rar!\x1a\x07\0', 'latin1')); } catch { return false; } finally { await fh.close(); }
+}
+
 async function use(job, { id, exe }, volume) {
-  const { file, tmp, signal } = job;
+  const { file, tmp, signal, password } = job;
   const onText = s => { const n = /(\d{1,3})%[^%]*$/.exec(s)?.[1]; if (n) job.progress(Math.min(100, +n) / 100); };
   const missing = () => new ExtractError('Falta alguna parte de este archivo comprimido', 'parts');
   let code;
   if (id === 'unrar') {
-    ({ code } = await run(exe, ['x', '-idcdn', '-p-', '-ol-', '-o-', '-y', '--', file, tmp + path.sep], { signal, onText }));
+    // Por la entrada estándar no la ven otros programas, pero ahí las letras con acentos dependen de la consola.
+    const typed = password && /^[ -~]+$/.test(password);
+    ({ code } = await run(exe, ['x', '-idcdn', typed ? '-p' : '-p' + (password ?? '-'), '-ol-', '-o-', '-y', '--', file, tmp + path.sep], { signal, onText, text: typed ? password + '\n' : undefined }));
     if (!code) return;
-    if (code === 11) throw locked();
+    if (code === 11 || (code === 3 && password && await oldRar(file))) throw locked();
     if (code === 5) throw full();
     if (code === 6 && volume) throw missing();
     throw damaged();
   }
   if (id === '7z') {
-    const r = await run(exe, ['x', '-y', '-p', '-bsp1', '-bso0', '-bse2', '-o' + tmp, '--', file], { signal, onText });
+    const r = await run(exe, ['x', '-y', '-p' + (password ?? ''), '-bsp1', '-bso0', '-bse2', '-o' + tmp, '--', file], { signal, onText });
     if (!r.code) return;
     if (/encrypted|wrong password/i.test(r.err)) throw locked();
     if (/missing volume|unexpected end/i.test(r.err) && volume) throw missing();
@@ -446,7 +550,7 @@ async function use(job, { id, exe }, volume) {
   try {
     const gnu = id === 'gnu', squeeze = /bz2?$/i.test(file) ? ['-j'] : /xz$/i.test(file) ? ['-J'] : /zst$/i.test(file) ? ['--zstd'] : /gz$/i.test(file) ? ['-z'] : [];
     const r = await run(exe, gnu ? ['-x', ...squeeze, '--no-same-owner', '-f', '-'] : ['-xf', '-'], { cwd: tmp, signal, input: fh.fd });
-    if (/encrypt|passphrase/i.test(r.err)) throw locked();
+    if (/encrypt|passphrase/i.test(r.err)) throw new ExtractError('Este archivo tiene contraseña: para abrirlo hace falta WinRAR o 7-Zip 25.01 o posterior', 'tool');
     if (gnu && r.code) throw damaged();
     if (r.code || (!gnu && r.err.trim())) throw new ExtractError('El archivo está dañado o hace falta 7-Zip 25.01 o posterior para abrirlo', 'tool');
   } finally { await fh.close(); }

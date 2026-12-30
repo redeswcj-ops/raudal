@@ -67,7 +67,7 @@ test('qBittorrent: sesión, lista y órdenes', async t => {
   t.after(q.close);
   a.mgr.setSettings({ providers: { qbittorrent: { enabled: true, url: q.url, user: 'u', password: 'p' } } });
   await a.providers.refresh();
-  assert.deepEqual(a.providers.state.qbittorrent.items, [{ id: 'h1', name: 'iso', total: 100, done: 50, speed: 7, state: 'active' }]);
+  assert.deepEqual(a.providers.state.qbittorrent.items, [{ id: 'h1', name: 'iso', total: 100, done: 50, speed: 7, state: 'active', category: 'Otros' }]);
   await a.post('providers/qbittorrent/pause', { arg: 'h1' });
   await a.post('providers/qbittorrent/remove', { arg: 'h1' });
   assert.deepEqual(log, ['stop hashes=h1', 'delete hashes=h1&deleteFiles=false']);

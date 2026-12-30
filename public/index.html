@@ -25,6 +25,10 @@
       <button id="resumeAll" data-i="play">Reanudar todo</button>
       <button id="clear" data-i="clear">Quitar completadas</button>
     </div>
+    <div class="order">
+      <label>Agrupar por <select id="group"><option value="state">Estado</option><option value="kind">Tipo de archivo</option><option value="date">Fecha</option><option value="site">Sitio web</option><option value="none">Sin grupos</option></select></label>
+      <label>Ordenar por <select id="sort"><option value="new">Más recientes</option><option value="old">Más antiguas</option><option value="name">Nombre</option><option value="size">Tamaño</option></select></label>
+    </div>
   </header>
   <p id="offline" class="banner" hidden>Se perdió la conexión con el servicio. Vuelve a abrir la aplicación.</p>
   <p id="inbox" class="banner" hidden></p>

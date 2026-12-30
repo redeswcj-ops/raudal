@@ -5,10 +5,15 @@ import { pipeline } from 'node:stream';
 import { ftpInfo, ftpOpen, isFtp, negotiate } from './curl.js';
 import { type1, type3, parseType2 } from './ntlm.js';
 
+const CHECK = 'El sitio quiere comprobar que no eres un robot, y eso solo puedes hacerlo tú. Abre el enlace en el navegador y baja el archivo desde allí, o copia la dirección de la descarga y añádela a Raudal.';
+/** ¿La respuesta es una comprobación de Cloudflare? Solo la resuelve una persona en su navegador. */
+export const isCheck = headers => headers?.['cf-mitigated'] === 'challenge';
+
 export class HttpError extends Error {
   constructor(status, headers = {}) {
-    super(`El servidor respondió HTTP ${status}`);
+    super(isCheck(headers) ? CHECK : `El servidor respondió HTTP ${status}`);
     this.status = status;
+    if (isCheck(headers)) this.code = 'check';
     const ra = Number(headers['retry-after']);
     if (ra > 0) this.retryAfter = Math.min(ra, 300) * 1000;
   }
@@ -23,7 +28,7 @@ class BadReply extends Error { code = 'reply'; constructor() { super('El servido
 const NETWORK = /^(lost|ENOTFOUND|EAI_AGAIN|ENETUNREACH|ENETDOWN|ENETRESET|EHOSTUNREACH|EHOSTDOWN|EADDRNOTAVAIL|ETIMEDOUT|ECONN\w+|EPIPE|EPROTO|HPE_\w+|Z_\w+|ERR_STREAM_PREMATURE_CLOSE)$/;
 export const isNetwork = e => NETWORK.test(e.code ?? '');
 /** ¿Puede arreglarse solo con esperar? */
-export const isTransient = e => isNetwork(e) || e.status === 408 || e.status === 429 || (e.status >= 500 && e.status !== 501 && e.status !== 505);
+export const isTransient = e => e.code !== 'check' && (isNetwork(e) || e.status === 408 || e.status === 429 || (e.status >= 500 && e.status !== 501 && e.status !== 505));
 
 const agents = new Map();
 function newAgent(protocol, proxy, opts) {

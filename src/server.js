@@ -18,7 +18,7 @@ import { isVideo } from './manifest.js';
 import { lookVideo, videoName } from './video.js';
 import { categoryOf, isHttp, isLink, isMagnet, nameFromHeaders, nameFromUrl, parseUrls, safeName } from './util.js';
 
-export const VERSION = '0.14.1';
+export const VERSION = '0.15.0';
 export const PORT = Number(process.env.ADM_PORT) || 17890;
 // La carpeta y el identificador de /api/ping conservan el nombre anterior: así siguen valiendo los datos guardados.
 export const DATA = process.env.ADM_DATA || (process.platform === 'win32'
@@ -29,7 +29,7 @@ const TORRENT = ['qbittorrent', 'aria2']; // gestores que entienden enlaces magn
 const EXTENSIONS = ['chrome-extension://mkeghaiggmlegoefaaloenlomfkicmma'];
 const EXTENSION_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'extension');
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
-const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/i18n.js': ['i18n.js', 'text/javascript'], '/iconos.js': ['iconos.js', 'text/javascript'], '/qr.js': ['qr.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/icon.svg': ['icon.svg', 'image/svg+xml'] };
+const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/i18n.js': ['i18n.js', 'text/javascript'], '/iconos.js': ['iconos.js', 'text/javascript'], '/orden.js': ['orden.js', 'text/javascript'], '/qr.js': ['qr.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/icon.svg': ['icon.svg', 'image/svg+xml'] };
 
 export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updates = {}, remote: remoteOptions = {}, autoCheck = false, modules = {}, clipboard = { ready: canWatch, watch: watchClipboard } } = {}) {
   fs.mkdirSync(data, { recursive: true });
@@ -158,7 +158,7 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
       push();
       if (p === '/api/quit') { await close(); onQuit(); }
     } catch (e) {
-      if (!res.headersSent) json(400, { error: e.message }); else res.end();
+      if (!res.headersSent) json(400, { error: e.message, code: e.code }); else res.end();
     }
   }
 
@@ -206,7 +206,7 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
         case 'remove': return mgr.remove(id, b.deleteFile === true);
         case 'update': return mgr.update(id, b);
         case 'report': return { text: report({ mgr, version: VERSION, item: mgr.get(id) }) };
-        case 'extract': return mgr.extract(id);
+        case 'extract': return mgr.extract(id, b);
         case 'extract-skip': return mgr.skipExtract(id);
         case 'extracted':
           if (!d.unpack?.path) throw new Error('El archivo todavía no está listo');

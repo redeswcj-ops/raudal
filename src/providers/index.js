@@ -1,6 +1,7 @@
 import { qbittorrent } from './qbittorrent.js';
 import { jdownloader } from './jdownloader.js';
 import { aria2 } from './aria2.js';
+import { categoryOf } from '../util.js';
 
 const impl = { qbittorrent, jdownloader, aria2 };
 export const NAMES = { qbittorrent: 'qBittorrent', jdownloader: 'JDownloader 2', aria2: 'aria2 / Motrix' };
@@ -19,7 +20,7 @@ export class Providers {
       s.enabled = cfg.enabled;
       if (!cfg.enabled) impl[id].stop?.();
       if (!cfg.enabled) return Object.assign(s, { online: false, error: null, items: [] });
-      try { Object.assign(s, { items: await impl[id].list(cfg), online: true, error: null }); }
+      try { Object.assign(s, { items: (await impl[id].list(cfg)).map(d => ({ ...d, category: categoryOf(d.name ?? '') })), online: true, error: null }); }
       catch (e) { Object.assign(s, { online: false, items: [], error: e.expected ? e.message : 'No responde. Comprueba que esté abierto y con su API activada.' }); }
     }));
     this.#busy = false;

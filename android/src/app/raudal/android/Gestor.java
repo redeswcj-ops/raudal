@@ -55,7 +55,7 @@ final class Gestor {
         volatile long velocidad;
         volatile Motor motor;
         volatile boolean quitada;
-        long antes, cuando;
+        long antes, cuando, creada; // creada: cuándo se añadió, 0 en las de versiones anteriores
         int reintentos;
         // Descompresión de un ZIP ya descargado
         volatile Zip zip = Zip.NADA;
@@ -63,6 +63,9 @@ final class Gestor {
         volatile Comprimido.Fallo.Tipo fallo;
         volatile String carpeta = "", unico = "";
         volatile boolean parar, borrado;
+        volatile String clave; // la que se acaba de escribir: nunca pasa a la lista guardada
+        volatile boolean recordar, claveMala;
+        boolean pideClave() { return zip == Zip.ERROR && fallo == Comprimido.Fallo.Tipo.CLAVE; }
         boolean esZip() { return fase == Fase.LISTA && Comprimido.es(estado.nombre); }
     }
 
@@ -75,6 +78,7 @@ final class Gestor {
     private final Context ctx;
     private final SharedPreferences ajustes;
     private volatile boolean buscando;
+    final Claves claves;
     private final AtomicFile archivo;
     private final ConnectivityManager redes;
     private final ScheduledExecutorService orden = Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "orden"));
@@ -86,6 +90,7 @@ final class Gestor {
     private Gestor(Context c) {
         ctx = c;
         ajustes = c.getSharedPreferences("ajustes", Context.MODE_PRIVATE);
+        claves = new Claves(ajustes);
         archivo = new AtomicFile(new File(c.getFilesDir(), "descargas.json"));
         redes = c.getSystemService(ConnectivityManager.class);
         NotificationManager n = c.getSystemService(NotificationManager.class);
@@ -125,6 +130,12 @@ final class Gestor {
     }
 
     int descomprimir() { return ajustes.getInt("descomprimir", PREGUNTAR); }
+    Orden.Grupo grupo() { return Orden.Grupo.values()[ajustes.getInt("grupo", 0)]; }
+    Orden.Criterio criterio() { return Orden.Criterio.values()[ajustes.getInt("criterio", 0)]; }
+    void organizar(Orden.Grupo g, Orden.Criterio c) { ajustes.edit().putInt("grupo", g.ordinal()).putInt("criterio", c.ordinal()).apply(); }
+    /** Grupos que se ven solo por su título. */
+    java.util.Set<String> plegados() { return new java.util.HashSet<>(ajustes.getStringSet("plegados", java.util.Collections.emptySet())); }
+    void plegar(String clave) { java.util.Set<String> p = plegados(); if (!p.remove(clave)) p.add(clave); ajustes.edit().putStringSet("plegados", p).apply(); }
     boolean borraZip() { return ajustes.getBoolean("borrarZip", false); }
     boolean capturaCopiado() { return ajustes.getBoolean("copiado", false); }
     /** true la primera vez que se ve algo copiado; así cada enlace se ofrece una sola vez. */
@@ -168,6 +179,7 @@ final class Gestor {
 
     Descarga anadir(Motor.Estado e) {
         Descarga d = new Descarga();
+        d.creada = System.currentTimeMillis();
         d.estado = e;
         synchronized (lista) { d.id = ++ultimo; lista.add(0, d); }
         arrancar();
@@ -290,8 +302,12 @@ final class Gestor {
     // --- Descomprimir ---
 
     /** Con la app a la vista o desde el botón del aviso, así que el servicio puede arrancar. */
-    void descomprimir(Descarga d) {
+    void descomprimir(Descarga d) { descomprimir(d, null, false); }
+    /** @param clave la que ha escrito el usuario, o null; si sirve y hay que recordarla, se prueba también con los siguientes */
+    void descomprimir(Descarga d, String clave, boolean recordar) {
         if (!d.esZip() || enZip(d) || d.borrado) return;
+        d.clave = clave;
+        d.recordar = recordar;
         d.zip = Zip.ESPERA;
         d.parar = false;
         ctx.getSystemService(NotificationManager.class).cancel(1000 + d.id);
@@ -325,9 +341,11 @@ final class Gestor {
                 orden.execute(() -> {
                     abriendo = false;
                     d.fallo = t;
+                    d.claveMala = d.clave != null;
+                    d.clave = null;
                     d.zip = fin ? Zip.HECHO : t == null ? Zip.NADA : Zip.ERROR;
                     if (fin && borraZip()) try { d.borrado = ctx.getContentResolver().delete(Uri.parse(d.uri), null, null) == 1; } catch (RuntimeException x) { Log.w("Raudal", "No se pudo borrar", x); }
-                    if (!d.quitada && (fin || t != null)) avisar(d, fin ? R.string.aviso_zip : R.string.aviso_zip_error);
+                    if (!d.quitada && (fin || t != null)) avisar(d, fin ? R.string.aviso_zip : t == Comprimido.Fallo.Tipo.CLAVE ? R.string.zip_clave : R.string.aviso_zip_error);
                     guardar();
                     planificar();
                 });
@@ -348,19 +366,44 @@ final class Gestor {
             // Se apunta antes de escribir: si Android cierra la app, al volver se sabe qué borrar.
             d.carpeta = libre(una != null ? una : nombre.substring(0, nombre.length() - 4));
             orden.execute(this::guardar);
-            if (!z.sacar(ruta -> {
-                int i = ruta.lastIndexOf('/');
-                ContentValues v = new ContentValues();
-                v.put(MediaStore.MediaColumns.DISPLAY_NAME, ruta.substring(i + 1));
-                v.put(MediaStore.MediaColumns.MIME_TYPE, tipo(ruta.substring(i + 1)));
-                v.put(MediaStore.MediaColumns.RELATIVE_PATH, RAIZ + d.carpeta + (i < 0 ? "" : "/" + ruta.substring(0, i)));
-                v.put(MediaStore.MediaColumns.IS_PENDING, 1);
-                Uri u = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
-                java.io.OutputStream o = u == null ? null : r.openOutputStream(u);
-                if (o == null) throw new IOException("No se pudo crear el archivo");
-                hechos.add(u);
-                return o;
-            }, n -> d.avance = n, () -> d.parar)) return false;
+            List<String> pruebas = new ArrayList<>();
+            List<String> guardadas = claves.todas();
+            if (!z.cifrado()) pruebas.add(null);
+            else {
+                if (d.clave != null) { pruebas.add(d.clave); pruebas.add(d.clave.trim()); }
+                pruebas.addAll(guardadas);
+            }
+            boolean abierto = false;
+            for (String clave : pruebas) {
+                if (d.parar) return false;
+                if (clave != null && !z.clave(clave)) continue;
+                try {
+                    if (!z.sacar(ruta -> {
+                        int i = ruta.lastIndexOf('/');
+                        ContentValues v = new ContentValues();
+                        v.put(MediaStore.MediaColumns.DISPLAY_NAME, ruta.substring(i + 1));
+                        v.put(MediaStore.MediaColumns.MIME_TYPE, tipo(ruta.substring(i + 1)));
+                        v.put(MediaStore.MediaColumns.RELATIVE_PATH, RAIZ + d.carpeta + (i < 0 ? "" : "/" + ruta.substring(0, i)));
+                        v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                        Uri u = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                        java.io.OutputStream o = u == null ? null : r.openOutputStream(u);
+                        if (o == null) throw new IOException("No se pudo crear el archivo");
+                        hechos.add(u);
+                        return o;
+                    }, n -> d.avance = n, () -> d.parar)) return false;
+                    if (clave != null && (d.recordar || guardadas.contains(clave))) {
+                        claves.guardar(clave);
+                        if (!guardadas.contains(clave)) for (Descarga o : lista()) if (o != d && o.pideClave()) descomprimir(o); // esperaban una
+                    }
+                    abierto = true;
+                    break;
+                } catch (Comprimido.Fallo x) { // con el cifrado clásico, una contraseña mala puede no notarse hasta el final
+                    if (x.tipo != Comprimido.Fallo.Tipo.CLAVE) throw x;
+                    for (Uri u : hechos) r.delete(u, null, null);
+                    hechos.clear();
+                }
+            }
+            if (!abierto) throw new Comprimido.Fallo(Comprimido.Fallo.Tipo.CLAVE);
         } catch (FileNotFoundException | SecurityException x) { throw new Comprimido.Fallo(Comprimido.Fallo.Tipo.DISCO); }
         ContentValues v = new ContentValues();
         v.put(MediaStore.MediaColumns.IS_PENDING, 0);
@@ -513,7 +556,7 @@ final class Gestor {
                 JSONArray partes = new JSONArray(); // se anota la posición antes de asegurar los datos, nunca al revés
                 for (long[] p : e.copia()) partes.put(new JSONArray().put(p[0]).put(p[1]).put(p[2]));
                 a.put(new JSONObject().put("id", d.id).put("url", e.url).put("origen", e.origen).put("nombre", e.nombre).put("validador", e.validador).put("total", e.total)
-                    .put("rangos", e.rangos).put("partes", partes).put("uri", d.uri).put("fase", d.fase.name()).put("error", d.error).put("codigo", d.codigo)
+                    .put("rangos", e.rangos).put("partes", partes).put("uri", d.uri).put("fase", d.fase.name()).put("error", d.error).put("codigo", d.codigo).put("creada", d.creada)
                     .put("zip", d.zip.name()).put("zipFallo", d.fallo == null ? "" : d.fallo.name()).put("carpeta", d.carpeta).put("unico", d.unico).put("borrado", d.borrado));
                 if (d.motor != null) d.motor.asegurar();
             }
@@ -549,6 +592,7 @@ final class Gestor {
                 d.uri = o.getString("uri");
                 d.error = o.getString("error");
                 d.codigo = o.getInt("codigo");
+                d.creada = o.optLong("creada");
                 Fase f = Fase.valueOf(o.getString("fase"));
                 d.fase = f == Fase.BAJANDO ? Fase.COLA : f;
                 d.carpeta = o.optString("carpeta");

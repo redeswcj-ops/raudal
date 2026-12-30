@@ -72,7 +72,7 @@ Cuando termina de bajar un archivo comprimido, Raudal pregunta si lo descomprime
 - **RAR y 7Z:** Raudal usa 7-Zip (25.01 o posterior) o WinRAR (7.13 o posterior), si los tienes. Sin ellos prueba con el `tar` de Windows, que abre muchos, pero no los RAR en varias partes. En Linux usa `7zz`, `unrar` o `bsdtar`.
 - **Android:** solo ZIP, en una carpeta nueva dentro de Descargas/Raudal.
 
-Los archivos salen junto al comprimido, sin escribir encima de nada. Si está dañado, no cabe o contiene rutas que se salen de su carpeta, no deja nada a medias. Los que tienen contraseña se abren con otro programa.
+Los archivos salen junto al comprimido, sin escribir encima de nada. Si está dañado, no cabe o contiene rutas que se salen de su carpeta, no deja nada a medias. Si un archivo pide contraseña, Raudal te la pregunta. Puedes guardarla: la prueba sola con los siguientes. En Ajustes, «Contraseñas de archivos comprimidos», se añaden varias a la vez o se olvidan todas.
 
 ## Mando a distancia
 
@@ -131,7 +131,9 @@ IDM no ofrece una vía conocida para leer o controlar su lista desde otro progra
 - Raudal consulta en GitHub si hay una versión nueva al abrirse y cada 6 horas, y en raudal.wicer.app si hay reglas nuevas para los sitios. Las dos cosas se desactivan en Ajustes, «Avisar cuando haya una versión nueva».
 - La captura de enlaces copiados está apagada hasta que la activas. Solo lee enlaces, no guarda ni envía el resto de lo que copias, y respeta la marca de los gestores de contraseñas en Windows y Android.
 - Las cookies que pasa la extensión se guardan mientras dura la descarga y se borran al completarse.
-- Las contraseñas de los sitios y de los otros gestores, y las cookies de las descargas, se guardan cifradas con la protección de datos de Windows (DPAPI) y solo se abren con tu cuenta de Windows. Un programa que ya se ejecute con tu cuenta sí podría leerlas. En Linux se cifran con una clave que guarda el llavero de tu sesión (GNOME, KDE u otro compatible), si está instalado `secret-tool` (paquete `libsecret-tools` en Debian y Ubuntu, `libsecret` en Fedora y Arch). Sin él, y en macOS, se guardan sin cifrar, en un archivo que solo puede leer tu usuario. Ajustes dice cuál de los dos casos es el tuyo.
+- Las contraseñas de los sitios, de los otros gestores y de los archivos comprimidos, y las cookies de las descargas, se guardan cifradas con la protección de datos de Windows (DPAPI) y solo se abren con tu cuenta de Windows. Un programa que ya se ejecute con tu cuenta sí podría leerlas. En Linux se cifran con una clave que guarda el llavero de tu sesión (GNOME, KDE u otro compatible), si está instalado `secret-tool` (paquete `libsecret-tools` en Debian y Ubuntu, `libsecret` en Fedora y Arch). Sin él, y en macOS, se guardan sin cifrar, en un archivo que solo puede leer tu usuario. Ajustes dice cuál de los dos casos es el tuyo.
+- En Android, las contraseñas de los archivos comprimidos se cifran con una clave del almacén de claves del teléfono.
+- Al abrir un 7Z con contraseña, o un RAR cuya contraseña lleva acentos u otros caracteres fuera del inglés, Raudal se la pasa a 7-Zip o WinRAR en la línea de órdenes. Mientras dura, otro programa de tu cuenta podría verla.
 - Los archivos descargados llevan la marca de Internet de Windows, para que SmartScreen y el antivirus los traten como tales.
 - Las contraseñas de un sitio solo se envían a ese servidor exacto. FTP las transmite sin cifrar por la red.
 - No se descarga vídeo con DRM.

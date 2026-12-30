@@ -1,4 +1,5 @@
 import { Sesion, canal, esClave, nuevaClave } from './enlace.js';
+import { siteOf } from '../public/orden.js';
 
 export const RELAY = process.env.ADM_ENLACE || 'wss://enlace-raudal.wicer.app';
 export const PAGE = process.env.ADM_MANDO || 'https://raudal.wicer.app/mando/';
@@ -138,7 +139,8 @@ export class Remote {
     // Primero lo que queda por terminar. Los enlaces no se envían: pueden llevar claves.
     return [...all.filter(live), ...all.filter(d => !live(d))].slice(0, MAX_ITEMS).map(d => d.x ? { src: 'own', ...this.mgr.snapshot([d.x])[0] } : d).map(d => ({
       k: d.src + ':' + d.id, src: d.src, by: d.by, id: String(d.id), name: String(d.name || host(d.url)).slice(0, 160), state: d.state, total: d.total ?? null, done: d.done ?? 0,
-      percent: d.percent ?? null, speed: Math.round(d.speed || 0), at: d.retryAt || undefined, error: d.state === 'error' || d.retryAt ? String(d.error || d.note || '').slice(0, 200) : '', code: d.errorCode ?? '',
+      percent: d.percent ?? null, speed: Math.round(d.speed || 0), at: d.retryAt || undefined, cat: d.category, date: d.createdAt, site: siteOf(d.url),
+      error: d.state === 'error' || d.retryAt ? String(d.error || d.note || '').slice(0, 200) : '', code: d.errorCode ?? '',
     }));
   }
 

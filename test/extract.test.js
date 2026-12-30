@@ -84,6 +84,72 @@ test('avisa de un ZIP dañado, con contraseña o que miente sobre su tamaño', a
   none(d);
 });
 
+// Hechos con WinRAR; dentro hay un texto con «hola hola hola hola»
+const LOCKED = {
+  'aes.zip': ['clave 1', 'UEsDBBQACQBjAFBlnl0TPrGAJQAAABQAAAAKAB8AaG9sYSCkLnR4dAGZBwABAEFFAwgAdXAQAAEY8nUpaG9sYSDDsS50eHQIHsXSNWxiFXBi3JILshNEbVRWprgDugOV74xbrtQYUzCwAuD8UEsHCBM+sYAlAAAAFAAAAFBLAQIfABQACQBjAFBlnl0TPrGAJQAAABQAAAAKAEMAAAAAAAAAIAAAAAAAAABob2xhIKQudHh0CgAgAAAAAAABABgArk1m21KY3QGuTWbbUpjdAQYoZttSmN0BAZkHAAEAQUUDCAB1cBAAARjydSlob2xhIMOxLnR4dFBLBQYAAAAAAQABAHsAAAB8AAAAAAA='],
+  'aes-ñ.zip': ['cláve ñ1', 'UEsDBBQACQBjAFBlnl0TPrGAJQAAABQAAAAKAB8AaG9sYSCkLnR4dAGZBwABAEFFAwgAdXAQAAEY8nUpaG9sYSDDsS50eHQW8MzwUzz1jsCv8fzGaXMcJrxNLe/xF1rf3vIUTHS4NVw2KY08UEsHCBM+sYAlAAAAFAAAAFBLAQIfABQACQBjAFBlnl0TPrGAJQAAABQAAAAKAEMAAAAAAAAAIAAAAAAAAABob2xhIKQudHh0CgAgAAAAAAABABgArk1m21KY3QGuTWbbUpjdAQYoZttSmN0BAZkHAAEAQUUDCAB1cBAAARjydSlob2xhIMOxLnR4dFBLBQYAAAAAAQABAHsAAAB8AAAAAAA='],
+  'viejo.zip': ['clave1', 'UEsDBBQACQAIAFBlnl0TPrGAFQAAABQAAAAKABQAaG9sYSCkLnR4dHVwEAABGPJ1KWhvbGEgw7EudHh0IhJLfc4UrV/kwgoVcT3PnumXBXClUEsHCBM+sYAVAAAAFAAAAFBLAQIfABQACQAIAFBlnl0TPrGAFQAAABQAAAAKADgAAAAAAAAAIAAAAAAAAABob2xhIKQudHh0CgAgAAAAAAABABgArk1m21KY3QGuTWbbUpjdAQYoZttSmN0BdXAQAAEY8nUpaG9sYSDDsS50eHRQSwUGAAAAAAEAAQBwAAAAYQAAAAAA'],
+  'viejo-ñ.zip': ['cláve ñ1', 'UEsDBBQACQAIAFBlnl0TPrGAFQAAABQAAAAKABQAaG9sYSCkLnR4dHVwEAABGPJ1KWhvbGEgw7EudHh08j4+017NPhBCadouzXKdq71jB+seUEsHCBM+sYAVAAAAFAAAAFBLAQIfABQACQAIAFBlnl0TPrGAFQAAABQAAAAKADgAAAAAAAAAIAAAAAAAAABob2xhIKQudHh0CgAgAAAAAAABABgArk1m21KY3QGuTWbbUpjdAQYoZttSmN0BdXAQAAEY8nUpaG9sYSDDsS50eHRQSwUGAAAAAAEAAQBwAAAAYQAAAAAA'],
+};
+test('abre un ZIP con la contraseña escrita o con una guardada', async t => {
+  const d = dir(t);
+  for (const [name, [password, data]] of Object.entries(LOCKED)) {
+    const f = put(d, name, Buffer.from(data, 'base64'));
+    await assert.rejects(extract(f), { code: 'password', message: 'El archivo pide una contraseña' });
+    await assert.rejects(extract(f, { password: 'mala', saved: ['otra'] }), { code: 'password', message: 'La contraseña no es correcta' });
+    for (const o of [{ password: ` ${password}` }, { password: 'mala', saved: ['otra', password] }]) {
+      const r = await extract(f, o);
+      assert.equal(r.password, password);
+      assert.equal(fs.readFileSync(r.path, 'utf8'), 'hola hola hola hola\n');
+    }
+    const bad = Buffer.from(data, 'base64'); bad[bad.lastIndexOf('PK\x07\x08') - 1] ^= 1; // la firma de AES o el último dato
+    await assert.rejects(extract(put(d, 'mal.zip', bad), { password }), { code: name.startsWith('aes') ? 'corrupt' : 'password' });
+  }
+  none(d);
+});
+
+test('la contraseña que sirve se guarda cifrada y abre los siguientes', async t => {
+  const [password, data] = LOCKED['aes.zip'], { d, m, add } = await manager(t, { extract: 'always' }, Buffer.from(data, 'base64'));
+  const all = () => JSON.stringify([m.publicSettings(), m.list?.() ?? [...m.items.values()].map(x => x.d)]);
+  const c = await add('c.zip');
+  const a = await add('a.zip'), ends = (i, s) => until(() => i.unpack?.state === s);
+  await ends(a, 'error');
+  assert.equal(a.unpack.code, 'password');
+  m.extract(a.id, { password: 'mala1', remember: true });
+  await until(() => a.unpack.error === 'La contraseña no es correcta');
+  assert.equal(m.publicSettings().archivePasswords, 0, 'una mala no se guarda');
+  m.extract(a.id, { password });
+  await ends(a, 'done');
+  assert.equal(m.publicSettings().archivePasswords, 0, 'sin permiso no se guarda');
+  m.extract(a.id, { password, remember: true });
+  await until(() => m.publicSettings().archivePasswords === 1);
+  await ends(c, 'done'); // esperaba una contraseña y se vuelve a intentar solo
+  const b = await add('b.zip');
+  await ends(b, 'done');
+  assert.ok(!all().includes(password));
+  m.setSettings({ addPasswords: 'otra\n\n  y otra \r\nclave 1' });
+  assert.deepEqual(m.settings.archivePasswords.map(p => p.password), ['otra', 'y otra', password]);
+  m.extract(b.id);
+  await until(() => m.settings.archivePasswords[0].password === password);
+  await m.flush?.();
+  if (process.platform === 'win32') for (const f of ['settings.json', 'downloads.json']) assert.ok(!fs.readFileSync(path.join(d, 'datos', f), 'utf8').includes(password), f);
+  m.setSettings({ forgetPasswords: true });
+  const e = await add('e.zip');
+  await ends(e, 'error');
+  m.setSettings({ addPasswords: password });
+  await ends(e, 'done');
+  m.setSettings({ forgetPasswords: true });
+  assert.equal(m.publicSettings().archivePasswords, 0);
+});
+
+test('abre un RAR con contraseña', { skip: process.platform !== 'win32' || !fs.existsSync('C:/Program Files/WinRAR/UnRAR.exe') }, async t => {
+  const d = dir(t), f = put(d, 'a.rar', Buffer.from('UmFyIRoHAQAzkrXlCgEFBgAFAQGAgABhNMT9WAIDPKAABJQAIDtQ24eAAwALaG9sYSDDsS50eHQwAQADDyJoCq0D+7BW8yEwTnsvjX2A3+3o3AP+MBCWXUX9amKc9N1T8SxZl4/DpIKSCgMCrk1m21KY3QEGbGh+N0nelAvw5rIi7WSwg5Kzgfce1Ef0U6mr7EOO+R13VlEDBQQA', 'base64'));
+  await assert.rejects(extract(f), { code: 'password' });
+  await assert.rejects(extract(f, { password: 'mala' }), { code: 'password', message: 'La contraseña no es correcta' });
+  assert.equal((await extract(f, { saved: ['otra', 'clave1'] })).password, 'clave1');
+  none(d);
+});
+
 test('descomprime TAR, TAR.GZ y GZ', async t => {
   const d = dir(t), list = [['p/', '', '5'], ['p/a.bin', big], ['p/b.txt', 'hola']];
   for (const [n, b] of [['x.tar', tar(list)], ['x.tar.gz', zlib.gzipSync(tar(list))], ['x.tgz', zlib.gzipSync(tar(list))]]) {

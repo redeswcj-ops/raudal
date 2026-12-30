@@ -1,5 +1,6 @@
 import { t, setLang, lang } from './i18n.js';
 import { Sesion, canal, esClave } from './enlace.js';
+import { LIVE as VIVAS, organize, choice } from './orden.js';
 
 const $ = id => document.getElementById(id), GUARDADA = 'mando';
 const RELAY = document.querySelector('meta[name=enlace]').content;
@@ -97,7 +98,6 @@ async function pedir(que) {
 }
 const orden1 = que => async e => { const b = e.currentTarget; if (b.ariaDisabled) return; b.ariaDisabled = 'true'; try { await pedir(que); } catch (x) { nota(x.message); } b.ariaDisabled = null; pintar(); }; // con disabled se perdería el foco
 
-const VIVAS = ['active', 'joining', 'verifying', 'scanning'];
 function describir(d) {
   const pct = d.percent ?? (d.total ? d.done / d.total * 100 : null);
   const va = d.total ? t('{0} de {1} ({2} %)', size(d.done), size(d.total), Math.floor(pct)) : size(d.done) + (pct != null ? ` (${Math.floor(pct)} %)` : '');
@@ -122,6 +122,38 @@ function botones(d) {
   return [...r, h('button', { textContent: t('Quitar'), ariaLabel: `${t('Quitar')}: ${d.name}`, onclick: e => { if (confirm(pregunta())) quitar(e); } })];
 }
 
+const SELECTORES = { group: 'grupo', sort: 'criterio' };
+const como = choice('orden', Object.fromEntries(Object.entries(SELECTORES).map(([k, id]) => [k, [...$(id).options].map(o => o.value)])));
+for (const [k, id] of Object.entries(SELECTORES)) { $(id).value = como[k]; $(id).onchange = () => { como[k] = $(id).value; como.save(); pintar(); }; }
+function cabecera(clave) {
+  const f = { titulo: h('span'), cuantas: h('small') };
+  f.boton = h('button', { onclick: () => { como.closed.delete(clave) || como.closed.add(clave); como.save(); pintar(); } }, f.titulo, ' ', f.cuantas);
+  f.li = h('li', { className: 'grupo' }, h('h2', {}, f.boton));
+  return f;
+}
+/** Cabeceras y descargas, en el orden en que se ven. */
+function ordenadas(lista) {
+  const r = [];
+  for (const g of organize(lista.map(d => ({ ...d, category: d.cat, createdAt: d.date, site: d.site || 'Sin sitio' })), como, lang())) {
+    const clave = como.group + ':' + g.key, cerrado = !!g.key && como.closed.has(clave);
+    if (g.key) r.push({ k: 'grupo ' + clave, clave, titulo: g.key, cuantas: g.items.length, cerrado });
+    if (!cerrado) r.push(...g.items);
+  }
+  return r;
+}
+
+function pintarFila(f, d) {
+  f.nombre.textContent = d.name;
+  f.dato.textContent = (d.by ? d.by + ', ' : '') + describir(d);
+  f.dato.style.color = d.state === 'error' ? 'var(--mal)' : '';
+  f.barra.hidden = d.state === 'done';
+  f.barra.value = d.percent ?? (d.total ? d.done / d.total * 100 : 0);
+  f.barra.setAttribute('aria-label', d.name);
+  const firma = d.state + d.code + d.name;
+  if (f.firma !== firma) { f.firma = firma; const foco = f.botones.contains(document.activeElement); f.botones.replaceChildren(...botones(d)); if (foco) f.botones.firstChild.focus(); }
+  f.botones.inert = !listo;
+}
+
 function pintar() {
   $('vincular').hidden = !!clave;
   $('mando').hidden = document.querySelector('footer').hidden = !clave;
@@ -134,25 +166,24 @@ function pintar() {
   $('pausar').ariaDisabled = listo && resto?.canPause ? null : 'true';
   $('reanudar').ariaDisabled = listo && resto?.canResume ? null : 'true';
   $('vacia').textContent = !resto ? '' : !lista.length ? t('No hay descargas. Pulsa «Añadir enlaces» para empezar una.') : resto.count > lista.length ? t('Se muestran {0} de {1}.', lista.length, resto.count) : '';
+  document.querySelector('.organizar').hidden = !lista.length;
+  const activo = document.activeElement, fila = activo?.closest('#lista>li');
   let anterior = null;
   const vistas = new Set();
-  for (const d of lista) {
+  for (const d of ordenadas(lista)) {
     vistas.add(d.k);
     let f = filas.get(d.k);
+    if (!f && d.clave) filas.set(d.k, f = cabecera(d.clave));
     if (!f) {
       f = { li: h('li'), nombre: h('div', { className: 'nombre' }), dato: h('div', { className: 'dato' }), barra: h('progress', { max: 100 }), botones: h('div', { className: 'botones' }) };
       f.li.append(f.nombre, f.dato, f.barra, f.botones);
       filas.set(d.k, f);
     }
-    f.nombre.textContent = d.name;
-    f.dato.textContent = (d.by ? d.by + ', ' : '') + describir(d);
-    f.dato.style.color = d.state === 'error' ? 'var(--mal)' : '';
-    f.barra.hidden = d.state === 'done';
-    f.barra.value = d.percent ?? (d.total ? d.done / d.total * 100 : 0);
-    f.barra.setAttribute('aria-label', d.name);
-    const firma = d.state + d.code + d.name;
-    if (f.firma !== firma) { f.firma = firma; const foco = f.botones.contains(document.activeElement); f.botones.replaceChildren(...botones(d)); if (foco) f.botones.firstChild.focus(); }
-    f.botones.inert = !listo;
+    if (d.clave) {
+      if (f.titulo.textContent !== t(d.titulo)) f.titulo.textContent = t(d.titulo);
+      if (f.cuantas.textContent !== String(d.cuantas)) f.cuantas.textContent = d.cuantas;
+      f.boton.setAttribute('aria-expanded', !d.cerrado);
+    } else pintarFila(f, d);
     const sitio = anterior ? anterior.nextSibling : $('lista').firstChild;
     if (sitio !== f.li) $('lista').insertBefore(f.li, sitio);
     anterior = f.li;
@@ -161,6 +192,8 @@ function pintar() {
     if (f.li.contains(document.activeElement)) ((f.li.nextSibling ?? f.li.previousSibling)?.querySelector('button') ?? $('anadir')).focus();
     f.li.remove(); filas.delete(k);
   }
+  // Una fila que cambia de grupo se mueve, y al moverla pierde el foco.
+  if (fila?.isConnected && !fila.contains(document.activeElement)) (activo.isConnected ? activo : fila.querySelector('button'))?.focus({ preventScroll: true });
 }
 
 $('pegar').onsubmit = e => {

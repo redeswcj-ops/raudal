@@ -1,6 +1,7 @@
 import { t, setLang, lang, LANGS } from './i18n.js';
 import { svg } from './qr.js';
 import { icon } from './iconos.js';
+import { LIVE, organize, choice } from './orden.js';
 
 const $ = id => document.getElementById(id);
 let S = { downloads: [], providers: [], settings: {} }, filter = 'all', source = 'own';
@@ -15,7 +16,7 @@ function h(tag, props = {}, ...kids) {
 async function post(path, body = {}) {
   const r = await fetch('/api/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json();
-  if (!r.ok) throw new Error(j.error);
+  if (!r.ok) throw Object.assign(new Error(j.error), { code: j.code });
   return j;
 }
 let toastTimer;
@@ -36,7 +37,6 @@ const time = s => s < 60 ? Math.ceil(s) + ' s' : s < 3600 ? Math.round(s / 60) +
 const FILTERS = [['all', 'Todas'], ['active', 'En curso'], ['queued', 'En cola'], ['paused', 'Pausadas'], ['error', 'Con error'], ['done', 'Completadas'],
   ...['Video', 'Música', 'Imágenes', 'Documentos', 'Comprimidos', 'Programas', 'Otros'].map(c => ['c:' + c, c])];
 const match = (d, f) => f === 'all' || (f.startsWith('c:') ? d.category === f.slice(2) : f === 'active' ? LIVE.includes(d.state) : d.state === f);
-const LIVE = ['active', 'joining', 'verifying', 'scanning'];
 const items = () => source === 'own' ? S.downloads : S.providers.find(p => p.id === source)?.items ?? [];
 
 function describe(d, own) {
@@ -81,13 +81,14 @@ function actions(d, own) {
     const u = d.unpack?.state;
     if (u === 'done') out.push(p('Ver archivos', 'extracted'));
     else if (['queued', 'running'].includes(u)) out.push(p('Cancelar', 'extract-skip'));
-    else if (d.archive) out.push(p('Descomprimir', 'extract'));
+    else if (d.archive) out.push(u === 'error' && d.unpack.code === 'password' ? b('Escribir contraseña', () => archivePassword(d)) : p('Descomprimir', 'extract'));
     if (!d.unpack?.deleted) out.push(u === 'done' ? null : p('Abrir', 'open'), p('Carpeta', 'folder'));
   }
   if (LIVE.includes(d.state)) out.push(p('Pausar', 'pause'));
   if (d.state === 'queued') out.push(d.retryAt ? p('Reintentar ya', 'resume') : null, p('Pausar', 'pause'));
   if (d.state === 'paused') out.push(p('Reanudar', 'resume'));
-  if (d.state === 'error') if (d.errorCode !== 'virus') out.push(['checksum', 'changed'].includes(d.errorCode) ? p('Reiniciar', 'restart') : p('Reintentar', 'resume'));
+  if (d.state === 'error' && d.errorCode === 'check') out.push(inBrowser(d.url)); // reintentar daría lo mismo
+  else if (d.state === 'error' && d.errorCode !== 'virus') out.push(['checksum', 'changed'].includes(d.errorCode) ? p('Reiniciar', 'restart') : p('Reintentar', 'resume'));
   if (['paused', 'error'].includes(d.state) && ['http', 'video'].includes(d.kind) && d.errorCode !== 'virus') out.push(b('Renovar enlace', () => renew(d)));
   if (d.state === 'error' && d.errorCode === 'page' && !d.done) out.push(b('Buscar archivos', run(async () => { toast('Buscando archivos en la página'); fromPage(await searchPage(d.url), d.url, {}, () => post(`downloads/${d.id}/remove`)); })));
   if (d.state === 'error' || d.retryAt) out.push(b('Copiar informe', () => copyReport(`downloads/${d.id}/report`)));
@@ -95,6 +96,14 @@ function actions(d, own) {
   return out;
 }
 
+const kept = () => t(S.sealed ? 'Se guardan cifradas en este equipo y no salen de él.' : 'Se guardan sin cifrar en este equipo y no salen de él.');
+function archivePassword(d) {
+  dialog('Contraseña del archivo', [h('p', { textContent: t('Escribe la contraseña de «{0}». Suele estar en la página de donde lo bajaste.', d.name) }),
+    field('Contraseña', 'pw', { required: true, maxLength: 200, autocomplete: 'off', spellcheck: false, autocapitalize: 'off' }),
+    check('Guardarla y probarla con otros archivos', 'keep', true), h('p', { className: 'hint', textContent: kept() })],
+  'Descomprimir', f => post(`downloads/${d.id}/extract`, { password: f.pw.value, remember: f.keep.checked }));
+}
+const inBrowser = url => h('a', { className: 'button', href: url, target: '_blank', rel: 'noreferrer', textContent: t('Abrir en el navegador') });
 const copyReport = run(async p => {
   const { text } = await post(p);
   try { await navigator.clipboard.writeText(text); } catch {
@@ -154,6 +163,7 @@ function announce(old, now) {
 
 const PAGE = 200; // con miles de filas el navegador se atasca: el resto se pide con un botón
 let shown = PAGE, view = '';
+const order = choice('lista', Object.fromEntries(['group', 'sort'].map(k => [k, [...$(k).options].map(o => o.value)])));
 function render() {
   const all = items(), own = source === 'own', q = $('search').value.trim().toLowerCase();
   const count = {};
@@ -162,35 +172,51 @@ function render() {
   buttons($('filters'), FILTERS.filter(([k]) => !k.startsWith('c:') || count[k] || filter === k).map(([k, label]) => ({ k, text: t(label), note: count[k] || '', sign: k.replace('c:', ''), pressed: own && filter === k, go: () => { source = 'own'; filter = k; render(); } })));
   buttons($('sources'), S.providers.map(p => ({ k: p.id, text: p.name, note: !p.enabled ? t('conectar') : p.online ? p.items.length : t('sin conexión'), title: t(p.error || ''), sign: 'manager', pressed: source === p.id, go: () => p.enabled ? (source = p.id, render()) : settings(p.id) })));
 
-  if (view !== source + filter + q) { view = source + filter + q; shown = PAGE; $('list').scrollTop = 0; }
+  const now = source + filter + q + order.group + order.sort;
+  if (view !== now) { view = now; shown = PAGE; $('list').scrollTop = 0; }
   set($('view'), own ? t(FILTERS.find(([k]) => k === filter)[1]) : S.providers.find(p => p.id === source)?.name ?? '');
-  const found = all.filter(d => (!own || match(d, filter)) && (!q || (d.name || d.url || '').toLowerCase().includes(q))).reverse(), show = found.slice(0, shown);
-  $('more').hidden = found.length <= shown;
-  set($('moreText'), t('Se muestran {0} de {1}.', show.length, found.length));
+  const found = all.filter(d => (!own || match(d, filter)) && (!q || (d.name || d.url || '').toLowerCase().includes(q))).reverse();
+  const groups = organize(found, order, lang()), show = []; // cabeceras y filas, en el orden en que se ven
+  const plain = order.group === 'none' || own && (order.group === 'state' && filter !== 'all' && !filter.startsWith('c:') || order.group === 'kind' && filter.startsWith('c:')); // el título ya lo dice
+  let open = 0, left = shown;
+  for (const g of groups) {
+    const id = order.group + ':' + g.key, closed = !plain && order.closed.has(id);
+    if (!plain && (left || closed)) show.push({ head: id, closed, ...g });
+    if (closed) continue;
+    open += g.items.length;
+    show.push(...g.items.slice(0, left));
+    left = Math.max(0, left - g.items.length);
+  }
+  $('more').hidden = open <= shown;
+  set($('moreText'), t('Se muestran {0} de {1}.', Math.min(shown, open), open));
   const seen = new Set(), around = lang() + S.quotaUntil + JSON.stringify(S.settings.queues);
-  const focused = document.activeElement?.closest?.('li.row'), place = focused ? [...$('list').children].indexOf(focused) : -1;
+  const focus = document.activeElement, focused = focus?.closest?.('#list>li'), place = focused ? [...$('list').children].indexOf(focused) : -1;
   let prev = null;
   for (const d of show) {
-    const key = source + d.id;
+    const key = d.head ? 'head ' + d.head : source + d.id;
     seen.add(key);
     let r = rows.get(key);
+    if (!r && d.head) rows.set(key, r = heading(d.head));
     if (!r) {
       r = { li: h('li', { className: 'row' }), name: h('div', { className: 'name' }), meta: h('div', { className: 'meta' }), acts: h('div', { className: 'acts' }), bar: h('div', { className: 'bar', role: 'progressbar' }), tile: h('div', { className: 'tile' }) };
       r.li.append(r.tile, r.name, r.acts, r.meta, r.bar);
       rows.set(key, r);
     }
-    if (r.d !== d || r.around !== around) { Object.assign(r, { d, around }); paint(r, d, own); }
+    if (d.head) title(r, d);
+    else if (r.d !== d || r.around !== around) { Object.assign(r, { d, around }); paint(r, d, own); }
     const want = prev ? prev.nextSibling : $('list').firstChild;
     if (want !== r.li) $('list').insertBefore(r.li, want);
     prev = r.li;
   }
   for (const [k, r] of rows) if (!seen.has(k)) { r.li.remove(); rows.delete(k); }
+  // Una fila que cambia de grupo se mueve, y al moverla el navegador le quita el foco.
+  if (focused?.isConnected && !focused.contains(document.activeElement)) (focus.isConnected ? focus : focused.querySelector('button'))?.focus({ preventScroll: true });
   // Al quitar la fila en la que estaba el teclado, sigue en la que ocupa su lugar.
   if (focused && !focused.isConnected) ($('list').children[Math.min(place, $('list').children.length - 1)]?.querySelector('button') ?? $('add')).focus();
 
   const prov = S.providers.find(p => p.id === source);
-  $('empty').hidden = show.length > 0;
-  set($('emptyText'), show.length ? '' : prov && !prov.online ? `${prov.name}: ${t(prov.error ?? 'sin conexión')}` : S.downloads.length || !own ? t('Nada que mostrar aquí.') : t('Pega un enlace con «Añadir enlaces» o instala la extensión para capturar las descargas del navegador.'));
+  $('empty').hidden = found.length > 0;
+  set($('emptyText'), found.length ? '' : prov && !prov.online ? `${prov.name}: ${t(prov.error ?? 'sin conexión')}` : S.downloads.length || !own ? t('Nada que mostrar aquí.') : t('Pega un enlace con «Añadir enlaces» o instala la extensión para capturar las descargas del navegador.'));
   let speed = 0;
   for (const list of [S.downloads, ...S.providers.map(p => p.items)]) for (const d of list) if (d.state === 'active') speed += d.speed;
   set($('total'), t('Velocidad total: {0}', size(speed) + '/s'));
@@ -213,6 +239,19 @@ function render() {
   if ($('linked')) set($('linked'), linkedText());
   if ($('remoteState')) set($('remoteState'), remoteState());
   if (S.grabbing && $('dlg').open && $('crawl')) set($('crawl'), S.grabbing.jd ? t('Buscando con JDownloader. Puede tardar un minuto.') : t('{0} páginas revisadas, {1} enlaces', S.grabbing.pages, S.grabbing.links ?? 0));
+}
+/** Título de un grupo: dice cuántas hay y las muestra u oculta. */
+function heading(id) {
+  const r = { name: h('span'), info: h('small') };
+  r.button = h('button', { onclick: () => { order.closed.delete(id) || order.closed.add(id); order.save(); render(); } }, icon('fold'), r.name, ' ', r.info);
+  r.li = h('li', { className: 'head' }, h('h3', {}, r.button));
+  return r;
+}
+function title(r, g) {
+  const total = g.items.reduce((n, d) => n + (d.total ?? 0), 0);
+  set(r.name, t(g.key));
+  set(r.info, g.items.length + (total ? ` (${size(total)})` : ''));
+  r.button.setAttribute('aria-expanded', !g.closed);
 }
 function paint(r, d, own) {
   const name = d.name || d.url || '';
@@ -347,7 +386,11 @@ function add(text = '') {
         return;
       }
       info.textContent = `${i.name}, ${i.total == null ? t('tamaño desconocido') : size(i.total)}, ${t(i.resumable ? 'se puede reanudar' : 'el servidor no permite reanudar')}`;
-    } catch (e) { info.textContent = t(e.message); }
+    } catch (e) {
+      if (ta.value.trim() !== u) return;
+      info.textContent = t(e.message);
+      if (e.code === 'check') choice.replaceChildren(h('p', {}, inBrowser(u)));
+    }
   };
   ta.focus();
   if (text) ta.onchange();
@@ -455,6 +498,9 @@ function settings(at) {
       h('p', { className: 'hint', textContent: t('ZIP, TAR y GZ se abren sin instalar nada. Para RAR y 7z se usa WinRAR, 7-Zip o el propio sistema.') }),
       check('Borrar el archivo comprimido después de descomprimirlo', 'unpackDel', s.extractDelete),
       check('Apagar el equipo al terminar todas las descargas (solo la próxima vez)', 'off', s.shutdownWhenDone)),
+    group(t('Contraseñas de archivos comprimidos'), h('p', { className: 'hint' }, s.archivePasswords ? t('Contraseñas guardadas: {0}.', s.archivePasswords) + ' ' : '', t('Se prueban solas cuando un archivo pide contraseña.'), ' ', kept()),
+      field('Añadir contraseñas, una por línea', 'pwAdd', { rows: 3, autocomplete: 'off', spellcheck: false, autocapitalize: 'off' }),
+      s.archivePasswords ? check('Olvidar las guardadas', 'pwForget', false) : null),
     group(t('Cuota de descarga'), field('Máximo (MB)', 'quotaMb', { type: 'number', min: 0, value: s.quota.mb }, '0 = sin límite'), field('Cada (horas)', 'quotaHours', { type: 'number', min: 1, max: 720, value: s.quota.hours })),
     group(t('Colas con horario'), queues.box,
       h('button', { type: 'button', textContent: t('Añadir cola'), onclick: () => queues.add({ name: '', enabled: true, start: '01:00', stop: '07:00', days: [0, 1, 2, 3, 4, 5, 6], maxActive: 0, syncHours: 0 }) })),
@@ -468,7 +514,7 @@ function settings(at) {
       h('p', {}, h('button', { type: 'button', className: 'danger', textContent: t('Cerrar la aplicación y detener las descargas'), onclick: act('quit') }))),
   ], 'Guardar', f => post('settings', {
     dir: f.dir.value, useCategories: f.cats.checked, connections: f.connections.value, maxActive: f.maxActive.value, retries: f.retries.value, videoQuality: f.vq.value, proxy: f.proxy.value, shutdownWhenDone: f.off.checked,
-    checkUpdates: f.updates.checked, clipboard: f.clip.checked, language: f.language.value, extract: f.unpack.value, extractDelete: f.unpackDel.checked, antivirus: f.av?.checked ? 'defender' : '', quota: { mb: f.quotaMb.value, hours: f.quotaHours.value }, queues: queues.read(), logins: logins.read(),
+    checkUpdates: f.updates.checked, clipboard: f.clip.checked, language: f.language.value, extract: f.unpack.value, extractDelete: f.unpackDel.checked, addPasswords: f.pwAdd.value, forgetPasswords: f.pwForget?.checked, antivirus: f.av?.checked ? 'defender' : '', quota: { mb: f.quotaMb.value, hours: f.quotaHours.value }, queues: queues.read(), logins: logins.read(),
     providers: Object.fromEntries(Object.keys(pr).map(id => [id, { enabled: f[id + '_on'].checked, url: f[id + '_url'].value, user: f[id + '_user']?.value, password: f[id + '_pw']?.value }])),
   }));
   if (at) { const on = $('dlg').querySelector(`[name=${at}_on]`); on.closest('.group').scrollIntoView(); on.focus({ preventScroll: true }); }
@@ -530,7 +576,8 @@ $('grab').onclick = grabDlg;
 $('pauseAll').onclick = act('downloads/all/pause'); $('resumeAll').onclick = act('downloads/all/resume'); $('clear').onclick = act('downloads/all/clear');
 $('limit').onchange = run(() => post('settings', { limit: $('limit').value * 1024 }));
 $('search').oninput = render;
-$('moreBtn').onclick = () => { const first = shown; shown += PAGE; render(); $('list').children[first]?.querySelector('button')?.focus(); };
+for (const k of ['group', 'sort']) { $(k).value = order[k]; $(k).onchange = () => { order[k] = $(k).value; order.save(); render(); }; }
+$('moreBtn').onclick = () => { const first = shown; shown += PAGE; render(); $('list').querySelectorAll('li.row')[first]?.querySelector('button')?.focus(); };
 $('dlg').addEventListener('close', () => document.body.append(note));
 const LINK = /(https?|ftp(s|es)?):\/\/|magnet:\?/i;
 addEventListener('paste', e => { if ($('dlg').open || /INPUT|TEXTAREA/.test(e.target.tagName)) return; const s = e.clipboardData.getData('text'); if (LINK.test(s)) add(s); });

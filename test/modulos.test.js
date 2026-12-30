@@ -68,6 +68,27 @@ test('si el sitio no entrega el archivo lo dice, y no guarda la página', async 
   }
   assert.equal(m.modules.fails.sitio.n, 2);
 });
+test('si el sitio pide una comprobación lo dice y no insiste', async t => {
+  const dir = tmp(), robot = (q, s) => { s.setHeader('Cf-Mitigated', 'challenge'); return html(s, 'robot', 403); };
+  const { files, web } = await site(t, { hook: robot });
+  web.page = robot;
+  const a = await serve({ port: 0, data: path.join(dir, 'datos'), modules: { bundled: rules(web.url), key } });
+  t.after(async () => { await a.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  a.mgr.setSettings({ dir, retries: 3 });
+  const post = async (p, b) => (await fetch(`http://127.0.0.1:${a.port}/api/${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: `adm_${a.port}=${a.token}` }, body: JSON.stringify(b) })).json();
+  for (const url of [web.url + '/ver/uno/a.zip', files.url + '/b.zip']) {
+    const d = a.mgr.add({ url });
+    await until(settled(d));
+    assert.equal(d.errorCode, 'check');
+    assert.match(d.error, /no eres un robot/);
+    assert.ok(!d.retryAt);
+    for (const p of ['probe', 'grab']) {
+      const r = await post(p, { url });
+      assert.equal(r.code, 'check', p);
+      assert.equal(r.error, d.error);
+    }
+  }
+});
 test('una carpeta se lista entera, también por la API', async t => {
   const dir = tmp(), { web } = await site(t);
   web.page = (q, s) => q.url === '/carpeta/a' ? html(s, '<a href="/ver/uno">B &amp; C.zip</a><a href="/carpeta/b">sub</a><a href="/carpeta/a">vuelta</a><a href="/otra">x</a>')

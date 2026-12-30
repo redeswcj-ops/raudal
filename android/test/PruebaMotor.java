@@ -60,6 +60,12 @@ public final class PruebaMotor {
         } catch (Comprimido.Fallo x) { return x.tipo.name(); }
     }
 
+    static String partes(java.util.List<Orden.Ficha<String>> l, Orden.Grupo g, Orden.Criterio c, long ahora) {
+        StringBuilder s = new StringBuilder();
+        for (Orden.Parte<String> p : Orden.organizar(l, g, c, ahora, new java.util.Locale("es"))) s.append(p.clave).append(p.cosas).append(' ');
+        return s.toString();
+    }
+
     public static void main(String[] a) throws Exception {
         new Random(1).nextBytes(DATOS);
         HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 50);
@@ -281,6 +287,13 @@ public final class PruebaMotor {
             File f = nuevo(); cierto(motor(new Motor.Estado(base + "/entrada"), 1, f).bajar(), "no terminó");
             igual(new String(Files.readAllBytes(f.toPath())), "dentro");
         });
+        s.createContext("/robot", x -> { x.getResponseHeaders().add("Cf-Mitigated", "challenge"); x.sendResponseHeaders(403, -1); x.close(); });
+        caso("reconoce que el sitio pide una comprobación", () -> {
+            Motor.Fallo.Tipo baja = null, lee = null;
+            try { motor(new Motor.Estado(base + "/robot"), 4, nuevo()).bajar(); } catch (Motor.Fallo x) { baja = x.tipo; }
+            try { Pagina.leer(base + "/robot"); } catch (Motor.Fallo x) { lee = x.tipo; }
+            igual(baja, Motor.Fallo.Tipo.COMPROBAR); igual(lee, Motor.Fallo.Tipo.COMPROBAR);
+        });
         caso("nombres seguros", () -> {
             URL u = new URL("https://e.test/dir/v%C3%ADdeo+1.mp4");
             igual(Motor.nombre(null, u), "vídeo+1.mp4");
@@ -305,6 +318,27 @@ public final class PruebaMotor {
             igual(m.get("ñ/日本.txt").toString("UTF-8"), "hola");
             igual(fin[0], 100);
         });
+        caso("abre un ZIP con contraseña", () -> { // hechos con WinRAR: AES y cifrado clásico
+            String[][] l = {
+                { "clave 1", "UEsDBBQACQBjAFBlnl0TPrGAJQAAABQAAAAKAB8AaG9sYSCkLnR4dAGZBwABAEFFAwgAdXAQAAEY8nUpaG9sYSDDsS50eHQIHsXSNWxiFXBi3JILshNEbVRWprgDugOV74xbrtQYUzCwAuD8UEsHCBM+sYAlAAAAFAAAAFBLAQIfABQACQBjAFBlnl0TPrGAJQAAABQAAAAKAEMAAAAAAAAAIAAAAAAAAABob2xhIKQudHh0CgAgAAAAAAABABgArk1m21KY3QGuTWbbUpjdAQYoZttSmN0BAZkHAAEAQUUDCAB1cBAAARjydSlob2xhIMOxLnR4dFBLBQYAAAAAAQABAHsAAAB8AAAAAAA=" },
+                { "cláve ñ1", "UEsDBBQACQBjAFBlnl0TPrGAJQAAABQAAAAKAB8AaG9sYSCkLnR4dAGZBwABAEFFAwgAdXAQAAEY8nUpaG9sYSDDsS50eHQW8MzwUzz1jsCv8fzGaXMcJrxNLe/xF1rf3vIUTHS4NVw2KY08UEsHCBM+sYAlAAAAFAAAAFBLAQIfABQACQBjAFBlnl0TPrGAJQAAABQAAAAKAEMAAAAAAAAAIAAAAAAAAABob2xhIKQudHh0CgAgAAAAAAABABgArk1m21KY3QGuTWbbUpjdAQYoZttSmN0BAZkHAAEAQUUDCAB1cBAAARjydSlob2xhIMOxLnR4dFBLBQYAAAAAAQABAHsAAAB8AAAAAAA=" },
+                { "clave1", "UEsDBBQACQAIAFBlnl0TPrGAFQAAABQAAAAKABQAaG9sYSCkLnR4dHVwEAABGPJ1KWhvbGEgw7EudHh0IhJLfc4UrV/kwgoVcT3PnumXBXClUEsHCBM+sYAVAAAAFAAAAFBLAQIfABQACQAIAFBlnl0TPrGAFQAAABQAAAAKADgAAAAAAAAAIAAAAAAAAABob2xhIKQudHh0CgAgAAAAAAABABgArk1m21KY3QGuTWbbUpjdAQYoZttSmN0BdXAQAAEY8nUpaG9sYSDDsS50eHRQSwUGAAAAAAEAAQBwAAAAYQAAAAAA" },
+                { "cláve ñ1", "UEsDBBQACQAIAFBlnl0TPrGAFQAAABQAAAAKABQAaG9sYSCkLnR4dHVwEAABGPJ1KWhvbGEgw7EudHh08j4+017NPhBCadouzXKdq71jB+seUEsHCBM+sYAVAAAAFAAAAFBLAQIfABQACQAIAFBlnl0TPrGAFQAAABQAAAAKADgAAAAAAAAAIAAAAAAAAABob2xhIKQudHh0CgAgAAAAAAABABgArk1m21KY3QGuTWbbUpjdAQYoZttSmN0BdXAQAAEY8nUpaG9sYSDDsS50eHRQSwUGAAAAAAEAAQBwAAAAYQAAAAAA" } };
+            for (String[] p : l) {
+                byte[] b = java.util.Base64.getDecoder().decode(p[1]);
+                igual(abrir(b), "CLAVE");
+                File f = nuevo();
+                Files.write(f.toPath(), b);
+                try (java.nio.channels.FileChannel c = java.nio.channels.FileChannel.open(f.toPath())) {
+                    Comprimido z = new Comprimido(c);
+                    cierto(z.cifrado() && !z.clave("mala") && !z.clave(""), "contraseña mala");
+                    cierto(z.clave(p[0]), "contraseña buena");
+                    java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+                    cierto(z.sacar(r -> o, n -> { }, () -> false), "cancelado");
+                    igual(o.toString("UTF-8"), "hola hola hola hola\n");
+                }
+            }
+        });
         caso("rechaza un ZIP dañado, con contraseña o peligroso", () -> {
             byte[] b = zip(new String[] { "a.bin" }, DATOS);
             igual(abrir(Arrays.copyOf(b, 5000)), "DANADO");
@@ -321,6 +355,23 @@ public final class PruebaMotor {
             igual(abrir(zip(new String[] { "a", "../fuera" }, DATOS, DATOS)), "PELIGRO");
             igual(abrir(zip(new String[] { "a\\..\\..\\fuera" }, DATOS)), "PELIGRO");
             igual(abrir(zip(new String[] { "/abs/C:x.", "b" }, DATOS, DATOS)), "[abs/C_x, b]");
+        });
+        caso("ordena y agrupa la lista", () -> {
+            java.util.Calendar c = java.util.Calendar.getInstance();
+            c.set(2026, 11, 30, 9, 0, 0);
+            long hoy = c.getTimeInMillis(), dia = 86400000L;
+            java.util.List<Orden.Ficha<String>> l = Arrays.asList(
+                new Orden.Ficha<>("a", "parte 10.rar", "https://www.uno.com/x?a b=|", "COLA", 10, hoy),
+                new Orden.Ficha<>("b", "Ártico.mp4", "https://dos.org/x", "LISTA", -1, hoy - dia),
+                new Orden.Ficha<>("c", "parte 2.rar", "https://uno.com/y", "CURSO", 30, hoy - 5 * dia),
+                new Orden.Ficha<>("d", "sin", "nada", "LISTA", 20, 0));
+            igual(partes(l, Orden.Grupo.ESTADO, Orden.Criterio.RECIENTES, hoy), "CURSO[c] COLA[a] LISTA[b, d] ");
+            igual(partes(l, Orden.Grupo.TIPO, Orden.Criterio.NOMBRE, hoy), "VIDEO[b] COMPRIMIDO[c, a] OTRO[d] ");
+            igual(partes(l, Orden.Grupo.FECHA, Orden.Criterio.RECIENTES, hoy), "HOY[a] AYER[b] SEMANA[c] SIN_FECHA[d] ");
+            igual(partes(l, Orden.Grupo.FECHA, Orden.Criterio.ANTIGUAS, hoy), "SEMANA[c] AYER[b] HOY[a] SIN_FECHA[d] ");
+            igual(partes(l, Orden.Grupo.SITIO, Orden.Criterio.RECIENTES, hoy), "dos.org[b] uno.com[a, c] [d] ");
+            igual(partes(l, Orden.Grupo.NINGUNO, Orden.Criterio.TAMANO, hoy), "null[c, d, a, b] ");
+            igual(Orden.fecha(hoy - 29 * dia, hoy) + Orden.fecha(hoy - 40 * dia, hoy), "MESANTES");
         });
         System.out.println(fallos == 0 ? "Todo correcto" : fallos + " fallos");
         System.exit(fallos == 0 ? 0 : 1);
