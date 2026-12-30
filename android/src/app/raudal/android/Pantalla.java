@@ -572,6 +572,7 @@ public final class Pantalla extends Activity {
                 return getString(R.string.error_servidor);
             case PAGINA: return getString(R.string.error_pagina);
             case NEGADO: return getString(R.string.error_negado);
+            case LIMITE: return getString(R.string.error_limite);
             case COMPROBAR: return getString(R.string.error_comprobar);
             case CAMBIADO: return getString(R.string.error_cambiado);
             case INSEGURO: return getString(R.string.error_inseguro);

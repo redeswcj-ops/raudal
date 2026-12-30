@@ -31,6 +31,7 @@
     <string name="error_pasajero">El servidor tiene un problema o está saturado (%1$d). Pulsa Reanudar más tarde.</string>
     <string name="error_pagina">Llegó una página web en lugar de un archivo: el enlace es de una página, caducó, pide iniciar sesión o la wifi exige identificarse. Ábrelo en el navegador.</string>
     <string name="error_negado">El sitio no entregó el archivo: puede haber caducado, ser privado, pedir una contraseña o una comprobación, o haber superado su límite de descargas. Ábrelo en el navegador.</string>
+    <string name="error_limite">Este archivo ha superado el límite de descargas del sitio para quien entra sin cuenta. Prueba dentro de 24 horas.</string>
     <string name="error_comprobar">El sitio quiere comprobar que no eres un robot, y eso solo puedes hacerlo tú. Abre el enlace en el navegador y descarga el archivo desde allí.</string>
     <string name="abrir_navegador">Abrir en el navegador</string>
     <string name="error_cambiado">El archivo del servidor ha cambiado. Al reanudar empezará de cero.</string>

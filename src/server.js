@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isExtension, Manager } from './manager.js';
-import { ModuleError, refused } from './modules.js';
+import { refusal } from './modules.js';
 import { Providers } from './providers/index.js';
 import { probe, via } from './net.js';
 import { Updater } from './update.js';
@@ -18,7 +18,7 @@ import { isVideo } from './manifest.js';
 import { lookVideo, videoName } from './video.js';
 import { categoryOf, isHttp, isLink, isMagnet, nameFromHeaders, nameFromUrl, parseUrls, safeName } from './util.js';
 
-export const VERSION = '0.15.0';
+export const VERSION = '0.15.1';
 export const PORT = Number(process.env.ADM_PORT) || 17890;
 // La carpeta y el identificador de /api/ping conservan el nombre anterior: así siguen valiendo los datos guardados.
 export const DATA = process.env.ADM_DATA || (process.platform === 'win32'
@@ -243,15 +243,17 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
     throw new Error('Operación desconocida');
   }
 
-  async function look(url, headers) {
+  /** Con `module`, falla si en lugar del archivo llega una página. */
+  async function look(url, headers, module) {
     if (!isLink(url)) throw new Error('Solo se admiten enlaces HTTP, HTTPS y FTP');
     const r = await probe(url, { headers, ...via(mgr.settings), timeout: 10000 });
+    const name = nameFromHeaders(r.res.headers, r.url);
+    if (module && /^(text\/html|application\/xhtml)/i.test(r.type ?? '') && !/\.html?$/i.test(name)) throw await refusal(module, r.res);
     r.res.destroy();
     if (isVideo(r.url, r.type)) {
       const video = await lookVideo(url, headers, mgr.settings, AbortSignal.timeout(20000));
       return { name: videoName({ url }), total: null, resumable: true, type: r.type, category: 'Video', video, tool: await mgr.ffmpeg.info() };
     }
-    const name = nameFromHeaders(r.res.headers, r.url);
     return { name, total: r.total, resumable: r.resumable, type: r.type, category: categoryOf(name) };
   }
 
@@ -319,8 +321,7 @@ export async function serve({ port = PORT, data = DATA, onQuit = () => {}, updat
 
   /** Lo que hay detrás de un enlace de un módulo; falla si el sitio no entrega el archivo. */
   async function lookModule(url, signal = AbortSignal.timeout(20000)) {
-    const t = await mgr.modules.resolve(url, { 'User-Agent': 'Raudal' }, signal), info = await look(t.url, t.headers);
-    if (/^(text\/html|application\/xhtml)/i.test(info.type ?? '') && !/\.html?$/i.test(info.name)) throw new ModuleError(refused(t.module));
+    const t = await mgr.modules.resolve(url, { 'User-Agent': 'Raudal' }, signal), info = await look(t.url, t.headers, t.module);
     if (t.name) { info.name = safeName(t.name); info.category = categoryOf(info.name); }
     return info;
   }

@@ -31,6 +31,7 @@
     <string name="error_pasajero">The server has a problem or is overloaded (%1$d). Tap Resume later.</string>
     <string name="error_pagina">A web page arrived instead of a file: the link is to a page, expired, requires signing in, or the Wi-Fi asks you to identify yourself. Open it in the browser.</string>
     <string name="error_negado">The site did not deliver the file: it may have expired, be private, ask for a password or a check, or have exceeded its download limit. Open it in the browser.</string>
+    <string name="error_limite">This file has exceeded the site’s download limit for people who are not signed in. Try again in 24 hours.</string>
     <string name="error_comprobar">The site wants to check that you are not a robot, and only you can do that. Open the link in the browser and download the file from there.</string>
     <string name="abrir_navegador">Open in browser</string>
     <string name="error_cambiado">The file on the server has changed. Resuming will start over.</string>

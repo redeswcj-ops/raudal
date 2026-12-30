@@ -68,6 +68,38 @@ test('si el sitio no entrega el archivo lo dice, y no guarda la página', async 
   }
   assert.equal(m.modules.fails.sitio.n, 2);
 });
+test('si el archivo ha superado el límite de descargas dice eso, también al consultarlo y al reanudar', async t => {
+  let limit = true;
+  const dir = tmp(), quota = (q, s) => limit && html(s, '<html><head><title>Google Drive - Quota exceeded</title></head>');
+  const { files, web } = await site(t, { etag: undefined, rate: () => 1e6, hook: quota });
+  const a = await serve({ port: 0, data: path.join(dir, 'datos'), modules: { bundled: rules(web.url), key } });
+  t.after(async () => { await a.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  a.mgr.setSettings({ dir, retries: 3 });
+  const d = a.mgr.add({ url: web.url + '/ver/uno/a.zip' }), is = () => {
+    assert.equal(d.errorCode, 'limit');
+    assert.match(d.error, /límite de descargas de Sitio .*24 horas/);
+    assert.ok(!d.retryAt);
+    assert.deepEqual(a.mgr.modules.fails, {}, 'la regla no ha fallado');
+  };
+  await until(settled(d));
+  is();
+  const r = await fetch(`http://127.0.0.1:${a.port}/api/probe`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: `adm_${a.port}=${a.token}` }, body: JSON.stringify({ url: d.url }) });
+  assert.equal((await r.json()).error, d.error);
+  limit = false;
+  a.mgr.resume(d.id);
+  await until(() => a.mgr.get(d.id).done > 1e6);
+  await a.mgr.pause(d.id);
+  await until(() => d.state === 'paused');
+  limit = true;
+  a.mgr.resume(d.id);
+  await until(settled(d));
+  is();
+  limit = false; files.rate = null;
+  a.mgr.resume(d.id);
+  await until(settled(d));
+  assert.equal(d.state, 'done', d.error);
+  assert.equal(sha(fs.readFileSync(d.path)), sha(data), 'sigue donde iba');
+});
 test('si el sitio pide una comprobación lo dice y no insiste', async t => {
   const dir = tmp(), robot = (q, s) => { s.setHeader('Cf-Mitigated', 'challenge'); return html(s, 'robot', 403); };
   const { files, web } = await site(t, { hook: robot });

@@ -26,7 +26,7 @@ final class Motor {
     private static final int INTENTOS = 6;
 
     static final class Fallo extends IOException {
-        enum Tipo { RED, SERVIDOR, CAMBIADO, INSEGURO, DISCO, PAGINA, NEGADO, COMPROBAR }
+        enum Tipo { RED, SERVIDOR, CAMBIADO, INSEGURO, DISCO, PAGINA, NEGADO, LIMITE, COMPROBAR }
         final Tipo tipo;
         final int codigo;
         Fallo(Tipo tipo, int codigo, String texto) { super(texto); this.tipo = tipo; this.codigo = codigo; }
@@ -207,7 +207,7 @@ final class Motor {
             } else {
                 throw error(c, codigo);
             }
-            if (codigo < 300 && pagina(c)) throw new Fallo(directa != null ? Fallo.Tipo.NEGADO : Fallo.Tipo.PAGINA, codigo, "Página web en lugar del archivo");
+            if (codigo < 300 && pagina(c)) throw new Fallo(directa == null ? Fallo.Tipo.PAGINA : limite(c) ? Fallo.Tipo.LIMITE : Fallo.Tipo.NEGADO, codigo, "Página web en lugar del archivo");
             String validador = validador(c);
             boolean mismo = rangos && e.rangos && total == e.total && validador.equals(e.validador);
             if (e.recibido() > 0 && !mismo) {
@@ -236,6 +236,11 @@ final class Motor {
         if (cabecera != null && cabecera.toLowerCase(Locale.ROOT).contains("filename")) return false;
         boolean aMedias = e.rangos && e.recibido() > 0 && e.nombre != null && !e.nombre.matches("(?i).*\\.html?");
         return aMedias || !new URL(e.url).getPath().matches("(?i).*\\.[xs]?html?");
+    }
+
+    /** Google Drive dice en el título de la página que el archivo ha superado su límite de descargas. */
+    private static boolean limite(HttpURLConnection c) {
+        try (InputStream s = c.getInputStream()) { return Pagina.leer(s).matches("(?is).*<title>[^<]*quota exceeded.*"); } catch (IOException x) { return false; }
     }
 
     /** ¿Es una comprobación de Cloudflare? Solo la resuelve una persona en su navegador. */

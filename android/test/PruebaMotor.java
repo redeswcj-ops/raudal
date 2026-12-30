@@ -121,12 +121,14 @@ public final class PruebaMotor {
             else if (q.endsWith("/cod")) h = "<a cod=\"" + Base64.getEncoder().encodeToString((base + "/f/x.bin").getBytes()) + "\">";
             else if (q.endsWith("/fuera")) h = "<a nuevo=\"https://otro.test/x.zip\">";
             else if (q.endsWith("/web")) h = "<a nuevo=\"" + base + "/pagina/x\">";
+            else if (q.endsWith("/tope")) h = "<a nuevo=\"" + base + "/tope/x\">";
             else if (q.endsWith("/c1?k=a%2Bb")) h = "<a href=\"/ver/uno\">Uno &amp; m\u00e1s.zip</a><a href=\"/dir/c2\">Sub</a><a href=\"https://otro.test/x\">no</a>";
             else if (q.endsWith("/c2?k=")) h = "<a href=\"/ver/dos\">dos.zip</a><a href=\"/dir/c1?k=a%2Bb\">vuelta</a>";
             else h = "nada";
             byte[] b = h.getBytes("UTF-8");
             x.getResponseHeaders().set("Content-Type", "text/html"); x.sendResponseHeaders(200, b.length); x.getResponseBody().write(b); x.close();
         });
+        s.createContext("/tope", x -> { byte[] b = "<html><head>\n<title>Google Drive - Quota exceeded</title>\n</head></html>".getBytes("UTF-8"); x.getResponseHeaders().set("Content-Type", "text/html"); x.sendResponseHeaders(200, b.length); x.getResponseBody().write(b); x.close(); });
         s.createContext("/modulos", x -> { byte[] b = destino.getBytes("UTF-8"); x.sendResponseHeaders(200, b.length); x.getResponseBody().write(b); x.close(); });
         s.start();
 
@@ -231,6 +233,7 @@ public final class PruebaMotor {
                 igual(new String(Files.readAllBytes(f.toPath())), base + "/ficha/uno"); igual(e.url, base + "/ver/uno"); igual(e.nombre, "a.zip");
                 for (String n : new String[] { "fuera", "web", "nada" }) // otro servidor, una página o ningún enlace
                     try { motor(new Motor.Estado(base + "/ver/" + n), 1, nuevo()).bajar(); throw new AssertionError(n); } catch (Motor.Fallo x) { igual(x.tipo, Motor.Fallo.Tipo.NEGADO); }
+                try { motor(new Motor.Estado(base + "/ver/tope"), 1, nuevo()).bajar(); throw new AssertionError("tope"); } catch (Motor.Fallo x) { igual(x.tipo, Motor.Fallo.Tipo.LIMITE); }
                 try { motor(new Motor.Estado(base + "/dir/c1"), 1, nuevo()).bajar(); throw new AssertionError("carpeta"); } catch (Motor.Fallo x) { igual(x.tipo, Motor.Fallo.Tipo.PAGINA); }
                 StringBuilder t = new StringBuilder();
                 for (Pagina.Archivo z : Pagina.archivos(base + "/dir/c1?k=a%2Bb")) t.append(z.nombre).append('=').append(z.url.substring(base.length())).append('|');

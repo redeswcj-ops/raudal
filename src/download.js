@@ -11,7 +11,7 @@ import { nameFromHeaders, nameFromUrl, uniquePath, categoryOf, isBusy, safeName 
 import { Limiter } from './limiter.js';
 import { isVideo } from './manifest.js';
 import { runVideo } from './video.js';
-import { refused } from './modules.js';
+import { refusal } from './modules.js';
 
 const MIN_SPLIT = 64 * 1024;
 const MIN_GAIN_MS = 1500; // no abrir otra conexión para ahorrar menos que esto
@@ -94,11 +94,12 @@ export class Download {
     }
   }
 
-  #page(res, name) {
+  async #page(res, name) {
     const e = pageError(res, this.d, name);
     if (!e || !this.module) return e;
-    this.ctx.modules.failed(this.module);
-    return new DownloadError('page', refused(this.module));
+    const why = await refusal(this.module, res);
+    if (why.code === 'page') this.ctx.modules.failed(this.module); // con el límite superado, la regla funciona
+    return why;
   }
 
   marks() { return (this.d.segments ?? []).map(s => ({ start: s.start, pos: s.pos, end: s.end })); }
@@ -155,7 +156,7 @@ export class Download {
       Object.assign(d, { total: r.total, resumable: r.resumable, validator: r.validator, etag: r.etag, modified: r.modified, type: r.type, verify: false, noIfRange: false });
       const { settings } = this.ctx;
       const name = d.name || (this.target.name && safeName(this.target.name)) || nameFromHeaders(r.res.headers, r.url);
-      const page = this.#page(r.res, name);
+      const page = await this.#page(r.res, name);
       if (page) throw page;
       const dir = d.dir || (settings.useCategories ? path.join(settings.dir, categoryOf(name)) : settings.dir);
       await fs.promises.mkdir(dir, { recursive: true });
@@ -182,9 +183,9 @@ export class Download {
     const to = seg ? seg.pos : 1, from = seg ? Math.max(seg.start, to - VERIFY_BYTES) : 0;
     const { res } = await open(this.target.url, { headers: { ...this.target.headers, Range: `bytes=${from}-${to - 1}` }, signal, ...net });
     if (res.statusCode !== 206) {
+      const page = res.statusCode === 200 && await this.#page(res, d.name);
       res.destroy();
       if (res.statusCode !== 200) throw new HttpError(res.statusCode, res.headers);
-      const page = this.#page(res, d.name);
       if (page) throw page;
       throw new DownloadError('changed', d.verify ? 'El enlace nuevo no permite reanudar. Prueba con otro o reinicia la descarga.' : CHANGED);
     }
@@ -345,7 +346,7 @@ export class Download {
         res = r.res;
         const cr = contentRange(res.headers);
         if (res.statusCode >= 400) throw new HttpError(res.statusCode, res.headers);
-        const page = this.#page(res, d.name);
+        const page = await this.#page(res, d.name);
         if (page) throw page;
         if (d.resumable && res.statusCode === 200) {
           if (sameFile(d, res.headers) === true) throw new LostError('El servidor ha dejado de permitir la descarga por partes. Inténtalo más tarde o con menos conexiones.');

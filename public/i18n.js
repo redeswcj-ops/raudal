@@ -138,6 +138,7 @@ const EN = {
   'No hay ningún archivo a la vista en esta página.': 'There is no file in sight on this page.',
   'Los ha encontrado JDownloader y los bajará él, en su propia carpeta. Verás el progreso aquí.': 'JDownloader found these and will download them itself, into its own folder. You will see the progress here.',
   '{0} no ha entregado el archivo: puede haber caducado, ser privado, pedir una contraseña o una comprobación, o haber superado su límite de descargas. Ábrelo en el navegador.': '{0} did not hand over the file: it may have expired, be private, ask for a password or a check, or have exceeded its download limit. Open it in the browser.',
+  'Este archivo ha superado el límite de descargas de {0} para quien entra sin cuenta. Prueba dentro de 24 horas.': 'This file has exceeded {0}’s download limit for people who are not signed in. Try again in 24 hours.',
   'El enlace es una carpeta de {0}. Pulsa «Buscar archivos» para elegir qué bajar.': 'The link is a {0} folder. Press “Find files” to choose what to download.',
   'La respuesta del sitio es demasiado grande': 'The site’s response is too large',
   'Formato de módulos no admitido': 'Unsupported module format', 'Regla de módulo no válida': 'Invalid module rule', 'La firma de los módulos no es válida': 'The signature of the modules is not valid', 'Módulos demasiado grandes': 'Modules too large', 'JDownloader rechazó la orden': 'JDownloader rejected the command',

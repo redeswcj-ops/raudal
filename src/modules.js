@@ -197,4 +197,12 @@ export class Modules {
 }
 
 const several = m => Object.assign(new ModuleError(`El enlace es una carpeta de ${m.name}. Pulsa «Buscar archivos» para elegir qué bajar.`), { folder: true });
-export const refused = m => `${m.name} no ha entregado el archivo: puede haber caducado, ser privado, pedir una contraseña o una comprobación, o haber superado su límite de descargas. Ábrelo en el navegador.`;
+/** Google Drive lo dice en el título de la página que manda en lugar del archivo. */
+const LIMIT = /<title>[^<]*quota exceeded/i, LIMIT_BYTES = 65536;
+/** Error que explica por qué llegó una página en lugar del archivo; lee el principio de la respuesta. */
+export async function refusal(module, res) {
+  let s = '';
+  try { for await (const c of res) { s += c.toString('latin1'); if (s.length > LIMIT_BYTES) break; } } catch {} // sin la página vale el mensaje general
+  return LIMIT.test(s) ? Object.assign(new ModuleError(`Este archivo ha superado el límite de descargas de ${module.name} para quien entra sin cuenta. Prueba dentro de 24 horas.`), { code: 'limit' }) : new ModuleError(refused(module));
+}
+const refused = m => `${m.name} no ha entregado el archivo: puede haber caducado, ser privado, pedir una contraseña o una comprobación, o haber superado su límite de descargas. Ábrelo en el navegador.`;
